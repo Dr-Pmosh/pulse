@@ -1,0 +1,321 @@
+#!/usr/bin/python3 -I
+"""Pulse admin helper. Runs as root via pkexec (you type your password).
+
+It can ONLY do the fixed actions listed below - nothing else, no free-form commands.
+Usage: pulse-helper ACTION[:ARG] [ACTION[:ARG] ...]   -> prints JSON results
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "DEBIAN_FRONTEND": "noninteractive"}
+BAT_CONF = "/etc/pulse/battery-limit"
+BAT_UNIT = "/etc/systemd/system/pulse-battery-limit.service"
+
+
+def run(cmd, timeout=600):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ENV)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()[-1500:]
+
+
+def write(path, value):
+    with open(path, "w") as f:
+        f.write(str(value))
+
+
+def set_battery_limit(limit):
+    done = []
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        end = next((f for f in (bat + "/charge_control_end_threshold", bat + "/charge_stop_threshold") if os.path.exists(f)), None)
+        start = next((f for f in (bat + "/charge_control_start_threshold", bat + "/charge_start_threshold") if os.path.exists(f)), None)
+        if not end:
+            continue
+        if start:
+            write(start, 0)          # always valid, lets us move "end" freely
+        write(end, limit)
+        if start and limit < 100:
+            write(start, max(0, limit - 5))
+        done.append(os.path.basename(bat))
+    return done
+
+
+def a_battery_limit(arg):
+    limit = int(arg)
+    if not 50 <= limit <= 100:
+        return False, "limit must be 50-100"
+    done = set_battery_limit(limit)
+    if not done:
+        return False, "this laptop doesn't support charge limits"
+    if limit == 100:
+        for f in (BAT_CONF, BAT_UNIT):
+            if os.path.exists(f):
+                os.remove(f)
+        run(["systemctl", "disable", "pulse-battery-limit.service"])
+        return True, "charge limit removed"
+    os.makedirs("/etc/pulse", exist_ok=True)
+    write(BAT_CONF, limit)
+    write(BAT_UNIT, "[Unit]\nDescription=Pulse: re-apply battery charge limit\nAfter=multi-user.target\n\n"
+                    "[Service]\nType=oneshot\nExecStart=/usr/local/libexec/pulse-helper battery_apply\n\n"
+                    "[Install]\nWantedBy=multi-user.target\n")
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "pulse-battery-limit.service"])
+    return True, f"charging stops at {limit}% on {', '.join(done)} (kept after restart)"
+
+
+def a_battery_apply(_):
+    try:
+        limit = int(open(BAT_CONF).read().strip())
+    except (OSError, ValueError):
+        return True, "no limit configured"
+    return True, f"applied {limit}% to {set_battery_limit(limit)}"
+
+
+SMART_FILE = "/var/lib/pulse/smart.json"
+
+
+def _disks():
+    ok, out = run(["lsblk", "-J", "-d", "-b", "-o", "NAME,TYPE,SIZE"])
+    return [d["name"] for d in json.loads(out).get("blockdevices", []) if d.get("type") == "disk"
+            and not d["name"].startswith(("zram", "loop")) and int(d.get("size") or 0) > 0] if ok else []
+
+
+def _smart_all():
+    disks = []
+    for n in _disks():
+        r = subprocess.run(["smartctl", "-j", "-x", f"/dev/{n}"], capture_output=True, text=True, env=ENV, timeout=90)
+        try:
+            disks.append({"dev": n, "data": json.loads(r.stdout)})
+        except ValueError:
+            disks.append({"dev": n, "error": "smartctl not installed or drive not supported"})
+    os.makedirs(os.path.dirname(SMART_FILE), exist_ok=True)
+    tmp = SMART_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"ts": int(__import__("time").time()), "disks": disks}, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, SMART_FILE)
+    return disks
+
+
+def _testing(d):
+    j = d.get("data") or {}
+    nv = (j.get("nvme_self_test_log") or {}).get("current_self_test_operation", {}).get("value")
+    ata = ((j.get("ata_smart_data") or {}).get("self_test") or {}).get("status", {}).get("value", 0)
+    return bool(nv) or 240 < (ata or 0) < 250
+
+
+def a_smart(_):
+    return True, json.dumps(_smart_all())
+
+
+def a_smart_dump(_):
+    _smart_all()
+    return True, "saved"
+
+
+def a_smart_test(arg):
+    kind, _, dev = arg.partition(":")
+    if kind not in ("short", "long") or dev not in _disks():
+        return False, "unknown drive or test type"
+    ok, out = run(["smartctl", "-t", kind, f"/dev/{dev}"], timeout=60)
+    if not ok and "Testing has begun" not in out and "Self-test has begun" not in out:
+        return False, out.splitlines()[-1] if out else "This drive doesn't support self-tests"
+    _smart_all()
+    # keep the health file updated until the test is done (no password needed to watch progress)
+    run(["systemd-run", "--unit=pulse-smart-watch", "--collect", "--quiet", "/usr/local/libexec/pulse-helper", "smart_watch"])
+    return True, f"{'Quick' if kind == 'short' else 'Full'} drive test started"
+
+
+def a_smart_watch(_):
+    import time
+    end = time.time() + 6 * 3600
+    while time.time() < end:
+        time.sleep(30)
+        if not any(_testing(d) for d in _smart_all()):
+            break
+    return True, "done"
+
+
+def a_smart_abort(dev):
+    if dev not in _disks():
+        return False, "unknown drive"
+    ok, out = run(["smartctl", "-X", f"/dev/{dev}"])
+    _smart_all()
+    return ok, "Drive test stopped" if ok else out
+
+
+def a_install_phone_tools(_):
+    pkgs = ["adb", "android-sdk-platform-tools-common", "scrcpy", "libimobiledevice-utils", "usbmuxd", "ieee-data"]
+    got, missing = [], []
+    for p in pkgs:  # one by one, so one missing package doesn't block the rest
+        ok, _ = run(["apt-get", "install", "-y", "--no-install-recommends", p])
+        (got if ok else missing).append(p)
+    return bool(got), "installed: " + ", ".join(got) + (f"; not available: {', '.join(missing)}" if missing else "")
+
+
+def a_install_kdeconnect(_):
+    ok, out = run(["apt-get", "install", "-y", "kdeconnect"], timeout=1200)
+    if not ok:
+        return False, out
+    if os.path.exists("/usr/sbin/ufw"):  # let phones on the home network (only) reach KDE Connect
+        for net in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"):
+            for proto in ("tcp", "udp"):
+                run(["ufw", "allow", "from", net, "to", "any", "port", "1714:1764", "proto", proto, "comment", "KDE Connect"])
+    return True, "KDE Connect installed"
+
+
+def a_install_opensnitch(_):
+    ok, out = run(["apt-get", "install", "-y", "opensnitch", "python3-opensnitch-ui"], timeout=1200)
+    if not ok:
+        return False, out
+    conf = "/etc/opensnitchd/default-config.json"
+    try:  # quiet mode: anything without a rule is allowed, so nothing breaks and nothing pops up
+        with open(conf) as f:
+            c = json.load(f)
+        c["DefaultAction"] = "allow"
+        with open(conf, "w") as f:
+            json.dump(c, f, indent=4)
+    except (OSError, ValueError):
+        pass
+    run(["systemctl", "enable", "--now", "opensnitch"])
+    return True, "OpenSnitch installed and running (allows everything until you add a block rule)"
+
+
+NETHOGS_UNIT = "/etc/systemd/system/pulse-nethogs.service"
+APPNET_FILE = "/var/lib/pulse/appnet.json"
+
+
+def a_accurate_net(arg):
+    if arg == "off":
+        run(["systemctl", "disable", "--now", "pulse-nethogs.service"])
+        for f in (NETHOGS_UNIT, APPNET_FILE):
+            if os.path.exists(f):
+                os.remove(f)
+        run(["systemctl", "daemon-reload"])
+        return True, "Accurate app tracking turned off"
+    ok, out = run(["apt-get", "install", "-y", "--no-install-recommends", "nethogs"])
+    if not ok:
+        return False, out
+    write(NETHOGS_UNIT, "[Unit]\nDescription=Pulse: accurate internet use per app (NetHogs)\nAfter=network-online.target\n\n"
+                        "[Service]\nExecStart=/usr/local/libexec/pulse-helper nethogs_service\nRestart=on-failure\nRestartSec=30\n"
+                        "Nice=10\nCPUQuota=15%\nMemoryMax=80M\n\n[Install]\nWantedBy=multi-user.target\n")
+    run(["systemctl", "daemon-reload"])
+    ok, out = run(["systemctl", "enable", "--now", "pulse-nethogs.service"])
+    return ok, "Accurate app tracking is on" if ok else out
+
+
+def a_nethogs_service(_):
+    """Runs as a background service: reads NetHogs and keeps running totals per program."""
+    import time
+    os.makedirs(os.path.dirname(APPNET_FILE), exist_ok=True)
+    started, last, totals, wrote = int(time.time()), {}, {}, 0
+    p = subprocess.Popen(["nethogs", "-t", "-v", "2", "-d", "10"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, env=ENV)
+    for line in p.stdout:
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) == 3:
+            ident, sent, recv = parts
+            try:
+                sent, recv = float(sent), float(recv)
+            except ValueError:
+                continue
+            bits = ident.rsplit("/", 2)
+            prog, pid, uid = (bits + ["", ""])[:3] if len(bits) == 3 else (ident, "0", "0")
+            key = (prog, pid, uid)
+            ps, pr = last.get(key, (0.0, 0.0))
+            ds, dr = (sent - ps if sent >= ps else sent), (recv - pr if recv >= pr else recv)
+            last[key] = (sent, recv)
+            t = totals.setdefault((prog, uid), [0.0, 0.0])
+            t[0] += dr
+            t[1] += ds
+        if time.time() - wrote >= 50:
+            wrote = time.time()
+            if len(last) > 20000:
+                last.clear()
+            tmp = APPNET_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"ts": int(wrote), "started": started,
+                           "apps": [{"prog": k[0], "uid": k[1], "rx": int(v[0]), "tx": int(v[1])} for k, v in totals.items()]}, f)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, APPNET_FILE)
+    return False, "nethogs stopped"
+
+
+TLP_CONF = "/etc/tlp.d/50-pulse.conf"
+TLP_MODES = {
+    "saver": {"CPU_ENERGY_PERF_POLICY_ON_BAT": "power", "CPU_BOOST_ON_BAT": "0", "PLATFORM_PROFILE_ON_BAT": "low-power",
+              "CPU_ENERGY_PERF_POLICY_ON_AC": "balance_power", "CPU_BOOST_ON_AC": "1", "WIFI_PWR_ON_BAT": "on",
+              "RUNTIME_PM_ON_BAT": "auto", "PCIE_ASPM_ON_BAT": "powersupersave"},
+    "balanced": {"CPU_ENERGY_PERF_POLICY_ON_BAT": "balance_power", "CPU_BOOST_ON_BAT": "0",
+                 "CPU_ENERGY_PERF_POLICY_ON_AC": "balance_performance", "CPU_BOOST_ON_AC": "1", "RUNTIME_PM_ON_BAT": "auto"},
+    "performance": {"CPU_ENERGY_PERF_POLICY_ON_BAT": "balance_performance", "CPU_BOOST_ON_BAT": "1",
+                    "CPU_ENERGY_PERF_POLICY_ON_AC": "performance", "CPU_BOOST_ON_AC": "1", "PLATFORM_PROFILE_ON_AC": "performance"},
+}
+
+
+def a_tlp_mode(mode):
+    if mode not in TLP_MODES:
+        return False, "unknown mode"
+    if not os.path.exists("/usr/sbin/tlp"):
+        ok, out = run(["apt-get", "install", "-y", "tlp", "tlp-rdw"], timeout=900)
+        if not ok:
+            return False, out
+        run(["systemctl", "enable", "tlp.service"])
+    os.makedirs("/etc/tlp.d", exist_ok=True)
+    write(TLP_CONF, f"# pulse-mode: {mode}\n# Written by Pulse. Change the mode in Pulse > Laptop.\n" +
+          "".join(f"{k}={v}\n" for k, v in TLP_MODES[mode].items()))
+    ok, out = run(["tlp", "start"])
+    return ok, f"Battery mode: {mode}" if ok else out
+
+
+def a_tlp_report(_):
+    r = subprocess.run(["tlp-stat", "-s", "-b", "-p", "-t"], capture_output=True, text=True, env=ENV, timeout=60)
+    return r.returncode == 0, (r.stdout + r.stderr)[-20000:]
+
+
+ACTIONS = {
+    "battery_limit": a_battery_limit,
+    "battery_apply": a_battery_apply,
+    "smart": a_smart,
+    "smart_dump": a_smart_dump,
+    "smart_test": a_smart_test,
+    "smart_watch": a_smart_watch,
+    "smart_abort": a_smart_abort,
+    "enable_fstrim": lambda _: run(["systemctl", "enable", "--now", "fstrim.timer"]),
+    "enable_firewall": lambda _: run(["ufw", "--force", "enable"]),
+    "disable_ssh": lambda _: run(["systemctl", "disable", "--now", "ssh"]),
+    "apt_clean": lambda _: run(["apt-get", "clean"]),
+    "vacuum_journal": lambda _: run(["journalctl", "--vacuum-size=200M"]),
+    "install_phone_tools": a_install_phone_tools,
+    "install_kdeconnect": a_install_kdeconnect,
+    "install_bleachbit": lambda _: run(["apt-get", "install", "-y", "--no-install-recommends", "bleachbit"]),
+    "install_opensnitch": a_install_opensnitch,
+    "opensnitch_on": lambda _: run(["systemctl", "enable", "--now", "opensnitch"]),
+    "opensnitch_off": lambda _: run(["systemctl", "disable", "--now", "opensnitch"]),
+    "accurate_net": a_accurate_net,
+    "nethogs_service": a_nethogs_service,
+    "tlp_mode": a_tlp_mode,
+    "tlp_report": a_tlp_report,
+    "install_tlp": lambda _: run(["apt-get", "install", "-y", "tlp", "tlp-rdw"]),
+}
+
+
+def main():
+    results = []
+    for item in sys.argv[1:]:
+        name, _, arg = item.partition(":")
+        fn = ACTIONS.get(name)
+        if not fn:
+            results.append({"action": item, "ok": False, "detail": "unknown action"})
+            continue
+        try:
+            ok, detail = fn(arg)
+        except Exception as e:
+            ok, detail = False, str(e)
+        results.append({"action": item, "ok": ok, "detail": detail})
+    print(json.dumps(results))
+
+
+if __name__ == "__main__":
+    main()

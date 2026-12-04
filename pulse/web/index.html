@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Pulse</span></div>
+    <nav id="nav">
+      <button data-view="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+      <button data-view="usage"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Usage</button>
+      <button data-view="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>Live</button>
+      <button data-view="cleanup"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Clean-up</button>
+      <button data-view="checks"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Checks</button>
+      <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.5a9.5 9.5 0 0 1 12.4 0M9.2 16a4.6 4.6 0 0 1 5.6 0"/><circle cx="12" cy="19.4" r=".8"/></svg>Network</button>
+      <button data-view="server"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>Server</button>
+      <button data-view="toolbox"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Toolbox</button>
+      <button data-view="laptop"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>Laptop</button>
+      <button data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</button>
+    </nav>
+    <div class="jobs" id="jobs" hidden><div class="jobs-h">Running</div><div id="jobs-list"></div></div>
+    <label class="adv"><input type="checkbox" id="advanced"><span class="sw"></span>Advanced</label>
+  </aside>
+
+  <main>
+    <!-- HOME -->
+    <section id="v-home" class="view on">
+      <header class="hero">
+        <div id="hero-icon" class="hero-icon"></div>
+        <div>
+          <h1 id="hero-title">Checking your laptop…</h1>
+          <p id="hero-sub" class="muted"></p>
+        </div>
+        <button id="fix-safe" class="btn primary" hidden></button>
+      </header>
+      <div class="tiles" id="home-tiles"></div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>Needs attention</h2><button class="link" data-go="checks">All checks →</button></div>
+          <ul class="findings" id="home-findings"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Internet, last 7 days</h2><button class="link" data-go="usage">Details →</button></div>
+          <div class="legend" id="home-legend"></div>
+          <div class="chart" id="home-chart"></div>
+        </div>
+      </div>
+      <p class="note" id="collector-note" hidden></p>
+    </section>
+
+    <!-- USAGE -->
+    <section id="v-usage" class="view">
+      <h1>Usage</h1>
+      <div class="filters">
+        <div class="chips" id="metric-chips"></div>
+      </div>
+      <div class="filters">
+        <div class="chips" id="range-chips"></div>
+        <span id="custom-range" hidden>
+          <input type="date" id="from"> – <input type="date" id="to">
+        </span>
+        <label class="per">Per <select id="unit"></select></label>
+      </div>
+      <div class="tiles" id="usage-tiles"></div>
+      <div class="card">
+        <div class="card-h"><h2 id="chart-title"></h2>
+          <div class="right"><button id="run-speed" class="btn small" hidden>Test speed now</button>
+          <button class="link" id="toggle-table">Show as table</button></div></div>
+        <div class="legend" id="usage-legend"></div>
+        <div class="chart tall" id="usage-chart"></div>
+        <div class="table-wrap" id="usage-table" hidden></div>
+        <p class="muted small" id="usage-note"></p>
+      </div>
+      <div class="card" id="apps-card" hidden>
+        <div class="card-h"><h2>By app</h2><div class="right"><span class="muted small" id="apps-mode">Estimate</span>
+          <button class="btn small" id="accurate-btn" hidden></button></div></div>
+        <div id="apps-list"></div>
+        <p class="muted small" id="apps-note"></p>
+      </div>
+      <div class="card" id="iface-card" hidden>
+        <h2>By connection</h2>
+        <div id="iface-list"></div>
+      </div>
+    </section>
+
+    <!-- LIVE -->
+    <section id="v-live" class="view">
+      <div class="title-row"><h1>Live</h1><div class="right"><span class="muted small" id="live-status">Updates every second</span>
+        <button class="btn small" id="live-pause">Pause</button></div></div>
+      <div class="live-grid" id="live-tiles"></div>
+      <div class="grid2">
+        <div class="card"><div class="card-h"><h2>Processor cores</h2><span class="muted small" id="live-cpu-sub"></span></div><div id="live-cores"></div></div>
+        <div class="card"><div class="card-h"><h2>Temperatures</h2><span class="muted small" id="live-fan"></span></div><div id="live-temps"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Programs</h2>
+          <div class="right"><label class="chk small"><input type="checkbox" id="live-mine" checked> Only mine</label>
+          <input type="search" id="live-filter" placeholder="Filter" class="search"></div></div>
+        <div class="table-wrap tall-table"><table class="procs"><thead><tr>
+          <th data-sort="name">Program</th><th data-sort="cpu" class="num">Processor</th><th data-sort="mem" class="num">Memory</th>
+          <th class="num adv-col">ID</th><th></th></tr></thead><tbody id="live-procs"></tbody></table></div>
+        <p class="muted small" id="live-nprocs"></p>
+      </div>
+    </section>
+
+    <!-- CLEAN-UP -->
+    <section id="v-cleanup" class="view">
+      <h1>Clean-up</h1>
+      <p class="muted">Finds files that are exact copies (same contents, not just the same name) and your biggest files.
+        Nothing is deleted: chosen files go to the Trash, so you can still restore them.</p>
+      <div class="card">
+        <div class="scan-row">
+          <label>Look in <select id="dupe-root">
+            <option value="~">My whole home folder</option><option value="~/Downloads">Downloads</option>
+            <option value="~/Pictures">Pictures</option><option value="~/Videos">Videos</option>
+            <option value="~/Documents">Documents</option><option value="~/Music">Music</option><option value="~/Desktop">Desktop</option>
+          </select></label>
+          <label>Ignore files under <select id="dupe-min">
+            <option value="100000">100 KB</option><option value="1000000" selected>1 MB</option>
+            <option value="10000000">10 MB</option><option value="100000000">100 MB</option></select></label>
+          <label class="adv-only chk"><input type="checkbox" id="dupe-hidden"> Include hidden files</label>
+          <div class="right"><button id="dupe-start" class="btn primary">Find copies</button><button id="dupe-stop" class="btn" hidden>Stop</button></div>
+        </div>
+        <div id="dupe-progress" hidden><div class="meter"><div id="dupe-bar"></div></div><p class="muted small" id="dupe-stage"></p></div>
+      </div>
+      <div class="tiles" id="dupe-tiles"></div>
+      <div class="card" id="dupe-card" hidden>
+        <div class="card-h"><h2>Copies</h2>
+          <div class="right"><button class="link" id="dupe-none">Select none</button><button class="link" id="dupe-auto">Keep oldest, select the rest</button>
+          <button class="btn primary" id="dupe-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small">The oldest copy of each file is kept. You can't select every copy of a file.</p>
+        <div id="dupe-groups"></div>
+      </div>
+      <div class="card" id="cache-card">
+        <div class="card-h"><h2>App caches</h2><div class="right" id="cache-btns"></div></div>
+        <p class="muted small">Temporary files from browsers and apps, cleared with BleachBit. Only caches: never your history,
+          logins, passwords or the Trash. Apps rebuild them as needed.</p>
+        <p id="cache-status"></p>
+      </div>
+      <div class="card" id="sim-card" hidden>
+        <div class="card-h"><h2>Similar photos</h2>
+          <div class="right"><button class="link" id="sim-auto">Keep the best, select the rest</button>
+          <button class="btn primary" id="sim-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small">Same photo saved more than once (resized, edited or re-saved). The sharpest version is listed first.</p>
+        <div id="sim-groups"></div>
+      </div>
+      <div class="card" id="junk-card" hidden>
+        <div class="card-h"><h2>Empty folders and broken shortcuts</h2><button class="btn" id="junk-trash" disabled>Move to Trash</button></div>
+        <div id="junk-list"></div>
+      </div>
+      <div class="card" id="cold-card" hidden>
+        <div class="card-h"><h2>Big files not opened in 6+ months</h2><span class="muted small" id="cold-total"></span></div>
+        <p class="muted small">Tick them, then move them to your other drive or to the Trash.</p>
+        <div class="movebar" data-list="cold"></div>
+        <div id="cold-list"></div>
+      </div>
+      <div class="card" id="big-card" hidden>
+        <div class="card-h"><h2>Biggest files</h2>
+          <div class="right"><button class="btn" id="baobab-btn">See what fills each folder</button>
+          <button class="btn" id="big-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small" id="big-note"></p>
+        <div class="chips" id="big-chips"></div>
+        <div class="movebar" data-list="big"></div>
+        <div id="big-list"></div>
+      </div>
+    </section>
+
+    <!-- CHECKS -->
+    <section id="v-checks" class="view">
+      <div class="title-row">
+        <h1>Checks</h1>
+        <div class="right">
+          <button id="rerun" class="btn">Run checks again</button>
+          <button id="fix-safe-2" class="btn primary" hidden></button>
+        </div>
+      </div>
+      <p class="muted">Battery, temperature, drive, updates, security and clean-up. Nothing changes unless you press a button.
+        Buttons marked <span class="tag">password</span> ask for your password.</p>
+      <div id="check-groups"></div>
+      <div class="card adv-only" id="history-card">
+        <h2>Changes made by Pulse</h2>
+        <ul class="history" id="history"></ul>
+      </div>
+    </section>
+
+    <!-- NETWORK -->
+    <section id="v-network" class="view">
+      <div class="title-row"><h1>Network</h1>
+        <div class="right"><button id="net-scan" class="btn primary">Check who's connected</button></div></div>
+      <p class="muted">Your router and the devices on your home network. Pulse only looks inside your own network.</p>
+      <div class="tiles" id="net-tiles"></div>
+      <div class="card">
+        <div class="card-h"><h2>Devices</h2><span class="muted small" id="net-last"></span></div>
+        <div id="net-devices"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Router</h2><button class="btn small" id="router-open" hidden>Open router settings</button></div>
+        <ul class="plain">
+          <li>The login is on the sticker under the router. Change the Wi-Fi password there if it's still the one printed on the sticker.</li>
+          <li>Data use <i>per device</i> (phones, TV) needs a router that reports it, like a GL.iNet or OpenWrt router. The Huawei doesn't. This laptop's own use is in Usage.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Where apps connect (last 7 days)</h2><div class="right" id="osn-btns"></div></div>
+        <p class="muted small" id="osn-text"></p>
+        <div id="conn-list"></div>
+      </div>
+    </section>
+
+    <!-- (network tab continues) -->
+    <!-- SERVER -->
+    <section id="v-server" class="view">
+      <h1>Home server</h1>
+      <p class="muted">Keeps an eye on your home server (for example the ThinkCentre running Home Assistant).</p>
+      <div class="card">
+        <div class="card-h"><h2>Status</h2><button class="btn small" id="srv-open" hidden>Open</button></div>
+        <div class="srv-status" id="srv-status"></div>
+        <label class="row form-row"><span>Address</span><input type="text" id="srv-host" spellcheck="false" placeholder="homeassistant.local:8123"></label>
+        <p class="muted small">Home Assistant's address is usually <code>homeassistant.local:8123</code>.</p>
+      </div>
+      <div class="card">
+        <h2>Getting started</h2>
+        <ol class="steps">
+          <li>Put Home Assistant OS on the server (write it to a USB stick with balenaEtcher, boot from it).</li>
+          <li>Plug the server into the router with a cable. No screen or keyboard needed after setup.</li>
+          <li>Plug in the Zigbee stick (with a short USB extension cable, away from the server).</li>
+          <li>Open the server from this page and create your account.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- TOOLBOX -->
+    <section id="v-toolbox" class="view">
+      <div class="title-row"><h1>Toolbox</h1><div class="right"><button id="tb-refresh" class="btn">Look again</button></div></div>
+      <p class="muted">Phones and other things plugged into this laptop.</p>
+      <div id="tb-install"></div>
+      <div id="tb-phones"></div>
+      <div class="card" id="kdc-card">
+        <div class="card-h"><h2>Phone without a cable (KDE Connect)</h2><div class="right" id="kdc-btns"></div></div>
+        <p class="muted small">Send files and links, see phone notifications here, ring a lost phone, use the phone as a remote.
+          Works over your home Wi-Fi, nothing goes through the internet.</p>
+        <div id="kdc-body"></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>TV remote (IR)</h2>
+          <ul class="plain">
+            <li>Most Redmi Note phones have an IR blaster (small black dot on the top edge). The Poco F1 doesn't.</li>
+            <li>Install an IR remote app from F-Droid (search “IR remote”) and pick your TV or projector brand.</li>
+            <li>Works on anything with an IR remote, in the same room, within about 5–8 m.</li>
+          </ul>
+          <p class="muted small" id="tb-ir"></p>
+        </div>
+        <div class="card"><div class="card-h"><h2>Plugged in (USB)</h2></div><div id="tb-usb"></div></div>
+      </div>
+    </section>
+
+    <!-- LAPTOP -->
+    <section id="v-laptop" class="view">
+      <div class="title-row">
+        <h1>Laptop</h1>
+        <div class="right"><button id="copy-report" class="btn">Copy report for AI</button></div>
+      </div>
+      <p class="muted">The report leaves out serial numbers, your name, network names and addresses.</p>
+      <div class="grid2" id="hw"></div>
+      <div class="card" id="power-card">
+        <div class="card-h"><h2>Battery mode</h2><button class="link" id="tlp-report">Full battery report</button></div>
+        <div class="modes" id="modes"></div>
+        <p class="muted small">Uses TLP, the standard open-source power tool for ThinkPads. Saver also keeps the laptop cooler and quieter.</p>
+        <pre class="report" id="tlp-out" hidden></pre>
+      </div>
+      <div id="drive-details"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="v-settings" class="view">
+      <h1>Settings</h1>
+      <div class="card form">
+        <h2>Internet speed tests</h2>
+        <label class="row"><span>Run automatic speed tests</span><input type="checkbox" data-set="speedtest_enabled"></label>
+        <label class="row"><span>How often</span>
+          <select data-set="speedtest_every_hours" data-num>
+            <option value="2">Every 2 hours</option><option value="4">Every 4 hours</option>
+            <option value="6">Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Once a day</option>
+          </select></label>
+        <label class="row"><span>Data per test (max)</span>
+          <select data-set="speedtest_max_mb" data-num>
+            <option value="10">~15 MB (light)</option><option value="40">~60 MB (normal)</option><option value="100">~150 MB (accurate on fast fibre)</option>
+          </select></label>
+        <label class="row"><span>Also test when running on battery</span><input type="checkbox" data-set="speedtest_on_battery"></label>
+        <p class="muted small">Tests use Cloudflare's public speed servers (speed.cloudflare.com). They only see your internet address, like any website.</p>
+      </div>
+      <div class="card form">
+        <h2>Battery</h2>
+        <label class="row"><span>Stop charging at</span>
+          <select data-set="battery_limit" data-num>
+            <option value="60">60%</option><option value="70">70%</option><option value="75">75%</option>
+            <option value="80">80% (recommended)</option><option value="90">90%</option><option value="100">100% (no limit)</option>
+          </select></label>
+        <div class="row"><span class="muted small">Before a trip, set 100% and press Apply. Set it back afterwards.</span>
+          <button class="btn small" id="apply-limit">Apply <span class="tag">password</span></button></div>
+      </div>
+      <div class="card form">
+        <h2>Home network</h2>
+        <label class="row"><span>Check who's connected every 30 min (only on your home network)</span><input type="checkbox" data-set="lan_autoscan"></label>
+      </div>
+      <div class="card form">
+        <h2>Updates</h2>
+        <div class="row"><span id="upd-text">Pulse</span><button class="btn small" id="upd-btn" hidden>Install update</button></div>
+        <p class="muted small">To update: download the new <code>pulse-x.y.run</code> file to Downloads, then press Install update.</p>
+      </div>
+      <div class="card form">
+        <h2>Data</h2>
+        <label class="row"><span>Keep history for</span>
+          <select data-set="keep_days" data-num>
+            <option value="90">3 months</option><option value="400">13 months</option><option value="800">2 years</option>
+          </select></label>
+        <p class="muted small">Everything Pulse records stays on this laptop in <code>~/.local/share/pulse</code>. No accounts, no cloud, no tracking.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
