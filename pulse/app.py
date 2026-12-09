@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION, appnet, checks, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
+from . import VERSION, appnet, checks, homeserver, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
@@ -200,13 +200,16 @@ def safe_local_url(url):
     m = re.match(r"^https?://([A-Za-z0-9.-]+)(:\d+)?(/[^\s]*)?$", url or "")
     if not m:
         return False
-    host = m.group(1)
-    if host.endswith(".local") or host.endswith(".lan") or "." not in host:
+    host = m.group(1).lower()
+    if host.endswith((".local", ".lan", ".ts.net")) or "." not in host:  # .ts.net: Tailscale names
+        return True
+    if host == homeserver.host_port(store.load_settings().get("server_host"))[0].lower():
         return True
     try:
-        return ipaddress.ip_address(host).is_private
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # Tailscale addresses
 
 
 def period_start(kind):
@@ -429,6 +432,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, network.overview(con, store.load_settings()))
             if u.path == "/api/update":
                 return self._send(200, find_update())
+            if u.path == "/api/server":
+                out = homeserver.status()
+                if out["has_token"]:
+                    try:
+                        out.update(homeserver.overview())
+                    except homeserver.HAError as e:
+                        out.update({"connected": False, "error": str(e)})
+                return self._send(200, out)
             if u.path == "/api/hardware":
                 return self._send(200, hardware())
             if u.path == "/api/report":
@@ -556,6 +567,20 @@ class Handler(BaseHTTPRequestHandler):
                 cmd = f"bash {json.dumps(f)}; echo; read -p 'Done. Press Enter to close.'"
                 subprocess.Popen(["x-terminal-emulator", "-e", "bash", "-c", cmd], start_new_session=True)
                 return self._send(200, {"ok": True, "detail": "Installer opened in a terminal"})
+            if self.path == "/api/server/connect":
+                res = homeserver.connect(str(body.get("token", "")))
+                store.log_action(con, "server_connect", res["ok"], res["detail"])
+                return self._send(200, res)
+            if self.path == "/api/server/disconnect":
+                store.log_action(con, "server_disconnect", True, "Home Assistant key removed")
+                return self._send(200, homeserver.disconnect())
+            if self.path == "/api/server/call":
+                ent = body.get("entity_id")
+                res = homeserver.call(str(body.get("domain", "")), str(body.get("service", "")),
+                                      str(ent) if ent is not None else None)
+                store.log_action(con, f"server:{body.get('domain')}.{body.get('service')}", res["ok"],
+                                 f"{ent or 'server'}: {res['detail']}")
+                return self._send(200, res)
             if self.path == "/api/settings":
                 return self._send(200, store.save_settings(body))
             return self._send(404, {"error": "not found"})

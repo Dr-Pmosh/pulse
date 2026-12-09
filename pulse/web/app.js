@@ -934,20 +934,149 @@ $("#net-scan").addEventListener("click", async (e) => {
 });
 
 /* ---------- home server ---------- */
+const SRV_KINDS = [["light", "Lights"], ["switch", "Switches"], ["input_boolean", "Switches"], ["fan", "Fans"],
+  ["cover", "Blinds & doors"], ["lock", "Locks"], ["media_player", "Speakers & TVs"], ["scene", "Scenes"],
+  ["script", "Scripts"], ["automation", "Automations"], ["button", "Buttons"], ["input_button", "Buttons"]];
+const srvKind = (d) => (SRV_KINDS.find((k) => k[0] === d) || [d, d])[1];
+const srv = { data: null, kind: "All" };
+
 async function loadServer() {
   const s = state.summary.settings;
   $("#srv-host").value = s.server_host || "";
+  $("#srv-photos-url").value = s.photos_url || "";
+  $("#srv-photos").hidden = !s.photos_url;
+  $("#srv-photos").onclick = () => api("/api/open", { url: s.photos_url }).catch((e) => toast(e.message));
   const box = $("#srv-status");
   box.replaceChildren(el("span", { class: "muted", text: "Checking…" }));
-  let d; try { d = (await api("/api/network")).server; } catch (e) { toast(e.message); return; }
-  $("#srv-open").hidden = !d.online;
-  $("#srv-open").onclick = () => api("/api/open", { url: d.url }).catch((e) => toast(e.message));
-  box.replaceChildren(!d.configured ? el("span", { class: "muted", text: "Add your server's address below." }) :
-    d.online ? el("span", {}, icon("ok"), ` Online · answered in ${num(d.ms)} ms`) :
-      el("span", {}, icon("info"), " Not found on this network (not set up yet, switched off, or you're away from home)"));
+  const [net, d] = await Promise.all([api("/api/network").then((x) => x.server).catch(() => null), api("/api/server").catch((e) => ({ error: e.message }))]);
+  if (net) {
+    $("#srv-open").hidden = !net.online;
+    $("#srv-open").onclick = () => api("/api/open", { url: net.url }).catch((e) => toast(e.message));
+    box.replaceChildren(!net.configured ? el("span", { class: "muted", text: "Add your server's address below." }) :
+      net.online ? el("span", {}, icon("ok"), ` Online · answered in ${num(net.ms)} ms` + (d && d.name ? ` · ${d.name}` : "")) :
+        el("span", {}, icon("info"), " Not found (switched off, or you're away from home without Tailscale)"));
+  }
+  srv.data = d;
+  $("#srv-connect").hidden = !!(d && d.has_token);
+  const err = $("#srv-error");
+  err.hidden = !(d && d.has_token && d.error);
+  if (!err.hidden) err.replaceChildren(el("p", { style: "margin:0" }, icon("warn"), " " + d.error));
+  $("#srv-body").hidden = !(d && d.connected);
+  if (d && d.connected) renderServer();
 }
+
+function renderServer() {
+  const d = srv.data, h = d.health;
+  const pct = (v) => (v == null ? "–" : num(v));
+  const tiles = [];
+  if (h.monitor) {
+    tiles.push(tile("Processor", pct(h.cpu), "%"), tile("Memory", pct(h.mem), "%"),
+      tile("Disk", pct(h.disk), "%", h.free && h.free.value != null ? `${num(h.free.value, 1)} ${h.free.unit} free` : null));
+    if (h.temp != null) tiles.push(tile("Temperature", num(h.temp), "°C"));
+  }
+  if (h.boot) { const t = Date.parse(h.boot) / 1000; if (t) tiles.push(tile("Up for", ago(t).replace(" ago", ""), null, "since the last restart")); }
+  tiles.push(tile("Home Assistant", d.version || "–", null, d.updates.length ? `${d.updates.length} update(s) waiting` : "up to date"));
+  $("#srv-tiles").replaceChildren(...tiles);
+  $("#srv-monitor-tip").hidden = h.monitor;
+  $("#srv-backup").hidden = !d.hassio;
+
+  $("#srv-updates-card").hidden = !d.updates.length;
+  $("#srv-updates").replaceChildren(...d.updates.map((u) => el("div", { class: "kdc-row" },
+    el("span", { style: "flex:1" }, el("b", { text: u.name }), el("span", { class: "muted", text: ` ${u.from || "?"} → ${u.to || "?"}` })),
+    u.busy ? el("span", { class: "muted", text: "Installing…" }) :
+      el("button", { class: "btn small", onclick: (e) => srvCall("update", "install", u.id, e.currentTarget, `Install the ${u.name} update now?`) }, "Install"))));
+
+  const kinds = ["All", ...new Set(d.controls.map((c) => srvKind(c.domain)))];
+  if (!kinds.includes(srv.kind)) srv.kind = "All";
+  $("#srv-kinds").replaceChildren(...kinds.map((k) => el("button", { class: "chip" + (k === srv.kind ? " on" : ""), onclick: () => { srv.kind = k; renderServer(); } }, k)));
+  renderControls();
+
+  $("#srv-sensors-card").hidden = !d.sensors.length;
+  $("#srv-sensors").replaceChildren(...d.sensors.map((x) => {
+    const n = Number(x.state);
+    const v = x.state === "unknown" ? "–" : isFinite(n) && x.state !== "" ? num(n, Math.abs(n) < 10 && n % 1 ? 1 : 0) : x.state;
+    const t = tile(x.name, v, x.unit || null);
+    if (x.alert) t.style.borderColor = "var(--bad)";
+    return t;
+  }));
+}
+
+function renderControls() {
+  const q = $("#srv-search").value.trim().toLowerCase();
+  const list = srv.data.controls.filter((c) => (srv.kind === "All" || srvKind(c.domain) === srv.kind) && (!q || c.name.toLowerCase().includes(q)));
+  const box = $("#srv-controls");
+  if (!srv.data.controls.length) { box.replaceChildren(el("p", { class: "muted", text: "No devices yet. Add some in Home Assistant and they show up here." })); return; }
+  if (!list.length) { box.replaceChildren(el("p", { class: "muted", text: "Nothing matches." })); return; }
+  box.replaceChildren(...list.slice(0, 200).map(controlRow));
+  if (list.length > 200) box.append(el("p", { class: "muted small", text: `Showing 200 of ${list.length}. Type to find the rest.` }));
+}
+
+function controlRow(c) {
+  const on = ["on", "open", "unlocked", "playing"].includes(c.state);
+  const b = (label, svc, ask) => el("button", { class: "btn small", onclick: (e) => srvCall(c.domain, svc, c.id, e.currentTarget, ask) }, label);
+  let stateText = { on: "On", off: "Off", open: "Open", closed: "Closed", opening: "Opening…", closing: "Closing…",
+    locked: "Locked", unlocked: "Unlocked", playing: "Playing", paused: "Paused", idle: "Idle", unknown: "" }[c.state];
+  if (stateText === undefined) stateText = c.state;
+  const acts = [];
+  switch (c.domain) {
+    case "light": case "switch": case "input_boolean": case "fan":
+      acts.push(b(on ? "Turn off" : "Turn on", on ? "turn_off" : "turn_on")); break;
+    case "automation":
+      stateText = on ? "Active" : "Paused";
+      acts.push(b("Run now", "trigger"), b(on ? "Pause" : "Resume", on ? "turn_off" : "turn_on")); break;
+    case "scene": case "script": stateText = ""; acts.push(b("Run", "turn_on")); break;
+    case "button": case "input_button": stateText = ""; acts.push(b("Press", "press")); break;
+    case "cover": acts.push(b("Open", "open_cover"), b("Stop", "stop_cover"), b("Close", "close_cover")); break;
+    case "lock": acts.push(c.state === "locked" ? b("Unlock", "unlock", `Unlock ${c.name}?`) : b("Lock", "lock")); break;
+    case "media_player":
+      acts.push(b(c.state === "playing" ? "Pause" : "Play", "media_play_pause"), b(c.state === "off" ? "Turn on" : "Turn off", c.state === "off" ? "turn_on" : "turn_off")); break;
+  }
+  const hasDot = !["scene", "script", "button", "input_button"].includes(c.domain);
+  return el("div", { class: "kdc-row" },
+    hasDot ? el("span", { class: "dot" + (on ? " on" : "") }) : null,
+    el("span", { style: "flex:1;min-width:0" }, c.name, srv.kind === "All" ? el("span", { class: "muted small", text: "  " + srvKind(c.domain) }) : null),
+    stateText ? el("span", { class: "muted", text: stateText }) : null,
+    el("span", { class: "btns", style: "margin:0" }, ...acts));
+}
+
+async function srvCall(domain, service, entity, btn, ask) {
+  if (ask && !confirm(ask)) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api("/api/server/call", entity ? { domain, service, entity_id: entity } : { domain, service });
+    toast(r.ok ? (r.detail === "Done" ? "Done" : r.detail) : r.detail);
+  } catch (e) { toast(e.message); }
+  if (btn) btn.disabled = false;
+  setTimeout(async () => {
+    try { const d = await api("/api/server"); if (d.connected) { srv.data = d; if (state.view === "server") renderServer(); } } catch (e) {}
+  }, 900);
+}
+
+$("#srv-search").addEventListener("input", () => srv.data && srv.data.connected && renderControls());
+$("#srv-refresh").addEventListener("click", loadServer);
+$("#srv-token-save").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  try {
+    const r = await api("/api/server/connect", { token: $("#srv-token").value });
+    toast(r.detail); if (r.ok) { $("#srv-token").value = ""; loadServer(); }
+  } catch (err) { toast(err.message); }
+  b.disabled = false;
+});
+$("#srv-restart").addEventListener("click", (e) => srvCall("homeassistant", "restart", null, e.currentTarget,
+  "Restart Home Assistant? Your devices keep working, but automations pause for a minute or two."));
+$("#srv-backup").addEventListener("click", (e) => srvCall("hassio", "backup_full", null, e.currentTarget,
+  "Make a full backup now? It takes a few minutes and is saved on the server."));
+$("#srv-forget").addEventListener("click", async () => {
+  if (!confirm("Remove Pulse's key? You can paste a new one any time.")) return;
+  try { await api("/api/server/disconnect", {}); toast("Disconnected"); loadServer(); } catch (e) { toast(e.message); }
+});
 $("#srv-host").addEventListener("change", async (e) => {
   try { state.summary.settings = await api("/api/settings", { server_host: e.target.value.trim() }); loadServer(); } catch (err) { toast(err.message); }
+});
+$("#srv-photos-url").addEventListener("change", async (e) => {
+  const v = e.target.value.trim();
+  if (v && !/^https?:\/\//.test(v)) { toast("Start the address with http:// or https://"); return; }
+  try { state.summary.settings = await api("/api/settings", { photos_url: v }); toast("Saved"); loadServer(); } catch (err) { toast(err.message); }
 });
 
 /* ---------- toolbox ---------- */

@@ -147,11 +147,10 @@ def on_home_network(con):
 
 
 def server(host):
-    host = (host or "").strip()
-    if not host:
+    from .homeserver import host_port
+    name, port = host_port(host)
+    if not name:
         return {"configured": False}
-    name, _, port = host.partition(":")
-    port = int(port) if port.isdigit() else 8123
     t = time.perf_counter()
     try:
         socket.create_connection((name, port), timeout=3).close()

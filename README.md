@@ -14,7 +14,9 @@ A quiet, private health dashboard for a ThinkPad T480 running Linux Mint.
 - Biggest files and files not opened in 6+ months: tick them, then Move to Trash or Move to another drive (lands in "From laptop", same folders; copied and checked before removal).
 - Also: app caches cleared with BleachBit (caches only), Disk Usage Analyzer shortcut, right-click "Find duplicates here" in Files.
 - **Network**: which internet services each app talks to (+ OpenSnitch to block apps), who's on the home network (named, "new" badge), Wi-Fi signal, router response, router settings link.
-- **Server**: is the home server (Home Assistant) up? One click to open it.
+- **Server**: your Home Assistant server at a glance: processor, memory, disk, temperature and uptime (via System Monitor),
+  waiting updates with Install, quick on/off for lights, switches, locks, blinds, scenes and automations, sensors around the house,
+  Restart and Make a backup. Connect once with a Home Assistant key; away from home, use Tailscale (no open ports).
 - **Toolbox**: Android phones (screen mirroring, photo backup, restart modes) and iPhone backup, via adb/scrcpy/libimobiledevice;
   what's plugged in over USB; IR remote tips; KDE Connect (phone over Wi-Fi: ring, message, pair).
 - **Laptop**: battery modes (Saver/Balanced/Performance via TLP, full TLP report), drive health details
@@ -45,6 +47,8 @@ MIT, see [LICENSE](LICENSE).
 - The window talks to Pulse over a private local connection protected by a random key.
 - System changes go through one small helper (`/usr/local/libexec/pulse-helper`) that can only
   perform a fixed list of actions, and only after you type your password.
+- The Home Assistant key is stored in `~/.config/pulse/server-secrets.json` (only you can read it), is never shown
+  in the window, and is only sent to your own server's address. Pulse can only use a fixed list of Home Assistant actions.
 - Open source: every file here is readable Python, HTML, CSS and JavaScript. No third-party code.
 
 ## What runs in the background

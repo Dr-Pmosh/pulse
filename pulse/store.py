@@ -19,6 +19,7 @@ DEFAULTS = {
     "battery_limit": 80,
     "server_host": "homeassistant.local:8123",
     "lan_autoscan": True,
+    "photos_url": "",
 }
 
 SCHEMA = """

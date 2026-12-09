@@ -215,21 +215,63 @@
     <!-- (network tab continues) -->
     <!-- SERVER -->
     <section id="v-server" class="view">
-      <h1>Home server</h1>
-      <p class="muted">Keeps an eye on your home server (for example the ThinkCentre running Home Assistant).</p>
+      <div class="title-row"><h1>Home server</h1><div class="right"><button id="srv-refresh" class="btn">Look again</button></div></div>
+      <p class="muted" id="srv-sub">Your Home Assistant server at a glance: health, quick controls and updates.</p>
       <div class="card">
-        <div class="card-h"><h2>Status</h2><button class="btn small" id="srv-open" hidden>Open</button></div>
+        <div class="card-h"><h2>Status</h2><span class="btns" style="margin:0"><button class="btn small" id="srv-photos" hidden>Photos</button><button class="btn small" id="srv-open" hidden>Open Home Assistant</button></span></div>
         <div class="srv-status" id="srv-status"></div>
-        <label class="row form-row"><span>Address</span><input type="text" id="srv-host" spellcheck="false" placeholder="homeassistant.local:8123"></label>
-        <p class="muted small">Home Assistant's address is usually <code>homeassistant.local:8123</code>.</p>
+      </div>
+
+      <div id="srv-connect" class="card banner" hidden>
+        <div style="flex:1">
+          <h2>Connect Pulse to Home Assistant</h2>
+          <p class="muted">In Home Assistant: click your name (bottom left) → <b>Security</b> → <b>Long-lived access tokens</b> → <b>Create token</b>. Copy it and paste it here. It stays on this laptop.</p>
+          <div class="form-row"><input type="password" id="srv-token" spellcheck="false" autocomplete="off" placeholder="Paste the key here"><button class="btn primary" id="srv-token-save">Connect</button></div>
+        </div>
+      </div>
+      <div id="srv-error" class="card" hidden></div>
+
+      <div id="srv-body" hidden>
+        <div class="tiles" id="srv-tiles"></div>
+        <div class="card" id="srv-monitor-tip" hidden>
+          <p class="muted" style="margin:0">To see the processor, memory and disk here, add <b>System Monitor</b> in Home Assistant: Settings → Devices &amp; services → Add integration → System Monitor.</p>
+        </div>
+        <div class="card" id="srv-updates-card" hidden>
+          <div class="card-h"><h2>Updates</h2><span class="muted small">Home Assistant makes a backup before big updates</span></div>
+          <div id="srv-updates"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Quick controls</h2><div class="right"><input type="search" id="srv-search" class="search" placeholder="Find…" spellcheck="false"></div></div>
+          <div class="chips" id="srv-kinds" style="margin-bottom:10px"></div>
+          <div id="srv-controls"></div>
+        </div>
+        <div class="card" id="srv-sensors-card" hidden>
+          <div class="card-h"><h2>Around the house</h2></div>
+          <div class="tiles small-tiles" id="srv-sensors"></div>
+        </div>
+        <div class="card">
+          <h2>Server</h2>
+          <div class="btns">
+            <button class="btn" id="srv-backup" hidden>Make a backup now</button>
+            <button class="btn" id="srv-restart">Restart Home Assistant</button>
+            <button class="link small" id="srv-forget">Disconnect Pulse</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card form">
+        <h2>Addresses</h2>
+        <label class="row form-row"><span>Server</span><input type="text" id="srv-host" spellcheck="false" placeholder="homeassistant.local:8123"></label>
+        <p class="muted small">Usually <code>homeassistant.local:8123</code>. Away from home, use the server's Tailscale name instead (for example <code>homeassistant.tail1234.ts.net:8123</code>).</p>
+        <label class="row form-row"><span>Photos app</span><input type="text" id="srv-photos-url" spellcheck="false" placeholder="optional, e.g. http://immich.local:2283"></label>
+        <p class="muted small">Optional shortcut to a photo or file app (like Immich or Nextcloud) if you set one up later. Home Assistant isn't meant for storing photos and files.</p>
       </div>
       <div class="card">
-        <h2>Getting started</h2>
+        <h2>Use it away from home (safely)</h2>
         <ol class="steps">
-          <li>Put Home Assistant OS on the server (write it to a USB stick with balenaEtcher, boot from it).</li>
-          <li>Plug the server into the router with a cable. No screen or keyboard needed after setup.</li>
-          <li>Plug in the Zigbee stick (with a short USB extension cable, away from the server).</li>
-          <li>Open the server from this page and create your account.</li>
+          <li>In Home Assistant: Settings → Add-ons → Add-on store → install <b>Tailscale</b>, start it and sign in.</li>
+          <li>On this laptop, install Tailscale (tailscale.com/download/linux) and sign in with the same account.</li>
+          <li>Put the server's Tailscale name in <b>Server</b> above. Don't open ports on your router.</li>
         </ol>
       </div>
     </section>

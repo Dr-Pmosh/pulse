@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a self-installing pulse-<version>.run from this folder.
-# Usage: ./make-run.sh 1.8.3
+# Usage: ./make-run.sh 1.9.0
 set -e
 V="${1:?usage: ./make-run.sh <version>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"

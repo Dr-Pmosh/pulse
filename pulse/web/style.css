@@ -228,7 +228,7 @@ body.advanced .adv-only { display: block; }
 body.advanced span.adv-only, body.advanced label.adv-only { display: inline-flex; }
 .scan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .scan-row label { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
-.scan-row select, .form-row input[type=text], td input[type=text] { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--ink); }
+.scan-row select, .form-row input[type=text], .form-row input[type=password], td input[type=text] { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--ink); }
 .chk input { accent-color: var(--accent); width: 16px; height: 16px; }
 #dupe-progress { margin-top: 14px; }
 #dupe-progress .meter { max-width: none; }
