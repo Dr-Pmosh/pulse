@@ -13,12 +13,26 @@ say "Installing the few system parts Pulse needs (asks for your password once)"
 PKGS="python3 python3-gi python3-pil smartmontools"
 if apt-cache show gir1.2-webkit2-4.1 >/dev/null 2>&1; then PKGS="$PKGS gir1.2-webkit2-4.1"; else PKGS="$PKGS gir1.2-webkit2-4.0"; fi
 command -v pkexec >/dev/null || PKGS="$PKGS pkexec"
-sudo apt-get update -qq
+# Offline (e.g. from the rescue kit)? Carry on with what's already installed.
+sudo apt-get update -qq || echo "(No internet: skipping the package list update)"
 # --no-install-recommends stops smartmontools from pulling in a mail server
-sudo apt-get install -y --no-install-recommends $PKGS
+sudo apt-get install -y --no-install-recommends $PKGS || echo "(Some packages couldn't be installed now; Pulse still works, try again when online)"
 
 say "Installing the admin helper (the only part that can change system settings)"
 sudo install -D -o root -g root -m 755 "$SRC/helper/pulse-helper" /usr/local/libexec/pulse-helper
+# "pulse-rescue": the Laptop Fixer for a terminal, for when the window won't open (sudo pulse-rescue)
+sudo tee /usr/local/bin/pulse-rescue >/dev/null <<'RESCUE'
+#!/bin/sh
+# Pulse Laptop Fixer in a terminal.  sudo pulse-rescue  = check and fix;  pulse-rescue check  = only look
+if [ "$1" = "check" ]; then exec /usr/bin/python3 -I /usr/local/libexec/pulse-helper --text check; fi
+exec /usr/bin/python3 -I /usr/local/libexec/pulse-helper --text fix
+RESCUE
+sudo chmod 755 /usr/local/bin/pulse-rescue
+
+say "Turning on the watchdog (repairs internet/DNS by itself, at most 3 times an hour; off switch in Fix it)"
+if [ ! -f /etc/pulse/watchdog-off ]; then
+  sudo /usr/local/libexec/pulse-helper watchdog_set:on >/dev/null 2>&1 || true
+fi
 
 say "Setting up daily drive-health reading (lets Pulse show drive details without a password)"
 sudo tee /etc/systemd/system/pulse-smart.service >/dev/null <<UNIT
@@ -54,6 +68,9 @@ rm -rf "$APP"
 mkdir -p "$APP"
 cp -r "$SRC/bin" "$SRC/pulse" "$APP/"
 cp "$SRC/uninstall.sh" "$APP/uninstall.sh"
+# full copy of Pulse for the rescue kit (USB stick / offline copy, made from Fix it)
+mkdir -p "$APP/kit"
+tar -C "$SRC" --exclude=.git --exclude='__pycache__' --exclude='*.run' -cf - . | tar -C "$APP/kit" -xf -
 find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
 chmod +x "$APP/bin/"*
 
@@ -95,6 +112,21 @@ if [ -d "$DESKTOP_DIR" ]; then
   gio set "$DESKTOP_DIR/pulse.desktop" metadata::trusted true 2>/dev/null || true
 fi
 
+# "Fix my laptop" menu entry: opens Pulse straight on the Fix it tab
+cat > "$HOME/.local/share/applications/pulse-fix.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=Fix my laptop
+GenericName=Laptop Fixer
+Comment=Something wrong? Check and fix internet, Wi-Fi, DNS, disk and more
+Exec=$APP/bin/pulse --fix
+Icon=$ICON_FILE
+Terminal=false
+Categories=System;Utility;
+Keywords=fix;repair;internet;wifi;dns;rescue;broken;help;
+DESK
+update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
+
 say "Adding 'Find duplicates here' to the right-click menu in Files (Nemo)"
 ACT="$HOME/.local/share/nemo/actions"
 mkdir -p "$ACT"
@@ -135,7 +167,23 @@ MemoryMax=120M
 [Install]
 WantedBy=default.target
 UNIT
+# phone rescue page (off until you turn it on in Fix it; listens on Tailscale only)
+cat > "$HOME/.config/systemd/user/pulse-phone.service" <<UNIT
+[Unit]
+Description=Pulse phone rescue page (Tailscale only, your devices only)
+
+[Service]
+ExecStart=$APP/bin/pulse-phone
+Restart=on-failure
+RestartSec=30
+Nice=10
+MemoryMax=80M
+
+[Install]
+WantedBy=default.target
+UNIT
 systemctl --user daemon-reload
+systemctl --user try-restart pulse-phone.service 2>/dev/null || true
 systemctl --user enable --now pulse-collector.service
 systemctl --user restart pulse-collector.service
 

@@ -3,6 +3,24 @@
 A quiet, private health dashboard for a ThinkPad T480 running Linux Mint.
 
 - **Home**: everything at a glance; only shows problems.
+- **Fix it** (Laptop Fixer): "Something wrong? Fix it." Checks the internet step by step (network service, Wi-Fi radio,
+  connection, router, internet, DNS, Tailscale VPN, clock), plus disk, memory/swap, battery, failed services and stuck updates,
+  all **offline**, and gives one plain verdict. One-click repairs (restore DNS, undo a VPN DNS takeover, restart the network,
+  Wi-Fi on, free space, finish interrupted updates, restart a failed service, Bluetooth, printing), password once.
+  Every repair backs up what it changes first; **Backups and undo** puts it back with one click.
+  **Problem solver**: pick a symptom (no internet, slow, disk full, no sound, printer…) or describe it; Pulse runs the related
+  checks, shows fixes and plain steps. **AI help** (optional, online): sends the diagnosis (no names, addresses or files) to Claude
+  and shows the answer; or copy the problem into any AI chat. **Watchdog** (optional): checks every 2 minutes and repairs
+  internet/DNS by itself (max 3 times an hour), with a log. **Rescue another laptop**: check and fix another home laptop over
+  the home network or Tailscale (SSH); nobody types commands. If the window won't open: `sudo pulse-rescue` in a terminal.
+  For internet trouble the problem solver walks the ladder step by step (network, Wi-Fi, router, internet, DNS), spots hotel/cafe
+  Wi-Fi login pages, checks Wi-Fi signal and speed against your usual for "slow internet", and tests one website ("is it that
+  site or me?"). The watchdog is **on** after install (off switch in Fix it; reinstalling keeps your choice).
+  **Rescue kit**: put everything on a USB stick (or an offline copy in your home folder): fixes any Linux laptop, even without
+  Pulse, and can reinstall Pulse offline. **Fix history**: every laptop logs what broke and what fixed it to Home Assistant's
+  Logbook, shown in Fix it for all laptops, plus a health sensor per laptop. **Phone alerts** through the Home Assistant app
+  when the watchdog fixes something or can't. **From your phone**: a small rescue page over Tailscale (only your own Tailscale
+  account gets in) with "Fix the internet now", or SSH from Termius/JuiceSSH and type `sudo pulse-rescue`.
 - **Usage**: internet use (per minute / hour / day / month, any period), internet speed history,
   internet use per app (estimate, or exact with NetHogs), speed tests with several connections, jitter and lag-when-busy, temperature, battery, power use, processor, memory and disk, as graphs or tables.
 - **Checks**: battery health (both batteries), heat and slow-downs, drive health (SSD wear), TRIM,
@@ -31,6 +49,10 @@ Download `pulse-x.y.run` to Downloads and run:
 
 It asks for your password once. Then open **Pulse** from the menu or the desktop icon.
 
+## Tests
+
+    python3 -m unittest discover -s tests
+
 ## Remove
 
     bash ~/.local/share/pulse-app/uninstall.sh
@@ -49,7 +71,16 @@ MIT, see [LICENSE](LICENSE).
   perform a fixed list of actions, and only after you type your password.
 - The Home Assistant key is stored in `~/.config/pulse/server-secrets.json` (only you can read it), is never shown
   in the window, and is only sent to your own server's address. Pulse can only use a fixed list of Home Assistant actions.
-- Open source: every file here is readable Python, HTML, CSS and JavaScript. No third-party code.
+- Laptop Fixer: diagnosis needs no password. Repairs go through the same helper (fixed list of actions). Backups are kept in
+  `/var/lib/pulse/snapshots` (only root can read them). AI help is off until you add your own Anthropic key
+  (`~/.config/pulse/ai-secrets.json`, only you can read it); it only sends when you press the button, and its answers are never run.
+  Rescue access is off until you turn it on: with Tailscale it uses Tailscale SSH (only your devices, no open ports);
+  otherwise SSH, allowed only from the home network and Tailscale addresses.
+- The phone page (off until you turn it on) listens only on this laptop's Tailscale address and checks every visitor with
+  `tailscale whois`: only devices signed in with your Tailscale account get in. It can show the diagnosis and ask the
+  watchdog to run now; nothing else. Fix history and alerts only go to your own Home Assistant, with the key you gave it.
+- Open source: every file here is readable Python, HTML, CSS and JavaScript. No third-party code (the optional AI help
+  downloads the official Anthropic library into Pulse's own folder when you set it up).
 
 ## What runs in the background
 `pulse-collector` (a systemd user service) wakes once a minute, saves one small row of numbers and sleeps.

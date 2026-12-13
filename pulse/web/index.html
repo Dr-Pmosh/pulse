@@ -13,6 +13,7 @@
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Pulse</span></div>
     <nav id="nav">
       <button data-view="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+      <button data-view="fix"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.5 17.2a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.2-.4-.4-2.2z"/></svg>Fix it</button>
       <button data-view="usage"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Usage</button>
       <button data-view="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>Live</button>
       <button data-view="cleanup"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Clean-up</button>
@@ -37,6 +38,7 @@
           <p id="hero-sub" class="muted"></p>
         </div>
         <button id="fix-safe" class="btn primary" hidden></button>
+        <button class="btn" data-go="fix" id="home-fixit">Something wrong? Fix it</button>
       </header>
       <div class="tiles" id="home-tiles"></div>
       <div class="grid2">
@@ -51,6 +53,87 @@
         </div>
       </div>
       <p class="note" id="collector-note" hidden></p>
+    </section>
+
+    <!-- FIX IT (Laptop Fixer) -->
+    <section id="v-fix" class="view">
+      <header class="hero">
+        <div id="fx-icon" class="hero-icon"></div>
+        <div>
+          <h1 id="fx-title">Something wrong?</h1>
+          <p id="fx-sub" class="muted">Pulse checks the internet, Wi-Fi, DNS, VPN, disk, memory, battery, services and updates. Works without internet.</p>
+        </div>
+        <button id="fx-check" class="btn">Check again</button>
+        <button id="fx-auto" class="btn primary" hidden>Fix it <span class="tag">password</span></button>
+      </header>
+      <div class="card">
+        <div class="card-h"><h2>What's wrong?</h2><span class="muted small">Pick one, or describe it</span></div>
+        <div class="chips" id="fx-symptoms"></div>
+        <div class="form-row"><input type="text" id="fx-text" spellcheck="true" placeholder="e.g. websites won't load since I turned on the VPN"><button class="btn" id="fx-solve">Look into it</button></div>
+        <div id="fx-solution" hidden></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Diagnosis</h2><span class="muted small" id="fx-when"></span></div>
+        <ul class="findings" id="fx-items"><li class="muted">Checking…</li></ul>
+      </div>
+      <div class="card" id="fx-ai">
+        <div class="card-h"><h2>AI help (when online)</h2><span class="muted small">Only sends the diagnosis, never your files, names or addresses</span></div>
+        <p class="muted small" style="margin-top:0">For problems the built-in fixes don't cover. AI answers are shown, never run.</p>
+        <div class="btns" style="margin-top:0">
+          <button class="btn" id="fx-ask" hidden>Ask AI about this</button>
+          <button class="btn" id="fx-copy">Copy problem for any AI chat</button>
+        </div>
+        <div id="fx-ai-setup"></div>
+        <div id="fx-ai-answer" class="ai-answer" hidden></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>Watchdog</h2><span id="fx-wd-state" class="muted"></span></div>
+          <p class="muted small" style="margin-top:0">Checks every 2 minutes in the background and repairs the internet and DNS by itself (at most 3 times an hour). Everything it does is listed here.</p>
+          <div class="btns" style="margin-top:0"><button class="btn small" id="fx-wd-toggle"></button></div>
+          <ul class="plain small" id="fx-wd-log"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Backups and undo</h2></div>
+          <p class="muted small" style="margin-top:0">Every fix backs up the settings it changes first. Undo puts them back.</p>
+          <div id="fx-backups"></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>From your phone</h2><span id="fx-ph-state" class="muted"></span></div>
+          <p class="muted small" style="margin-top:0">Check and fix this laptop from your phone over Tailscale. Only your own Tailscale devices can open it; nothing is opened to the internet or the home network.</p>
+          <div id="fx-phone"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Rescue kit</h2></div>
+          <p class="muted small" style="margin-top:0">Everything needed to fix a laptop with no internet, on a USB stick or as an offline copy: works even on a laptop without Pulse.</p>
+          <div id="fx-kit"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Fix history (all laptops)</h2><button class="link" id="fx-hist-refresh">Look again</button></div>
+        <p class="muted small" style="margin-top:0">Every laptop sends what broke and what fixed it to your Home Assistant server (Logbook), so repeat problems stand out. Phone alerts use the Home Assistant app.</p>
+        <div class="form">
+          <label class="row"><span>Keep fix history on the home server</span><input type="checkbox" data-set="fix_history_server"></label>
+          <label class="row"><span>Phone alert when the watchdog fixes something or can't</span><input type="checkbox" data-set="fix_alerts_phone"></label>
+          <label class="row form-row"><span>Alert to</span><input type="text" data-set="alert_service" spellcheck="false" placeholder="notify.notify"></label>
+          <p class="muted small">Use <code>notify.notify</code>, or your phone's own one, e.g. <code>notify.mobile_app_pixel_7</code> (Home Assistant → Developer tools → Actions, type "notify").</p>
+        </div>
+        <div id="fx-history"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Rescue another laptop</h2><button class="link" id="fx-peers-refresh">Look again</button></div>
+        <p class="muted small" style="margin-top:0">When a laptop at home has no internet, fix it from this one over the home network or Tailscale. Nobody types commands.</p>
+        <div id="fx-peers"></div>
+        <div class="form-row"><input type="text" id="fx-peer-user" spellcheck="false" placeholder="user name" style="max-width:140px"><input type="text" id="fx-peer-host" spellcheck="false" placeholder="other laptop: name or address"><button class="btn small" id="fx-peer-check">Check it</button><button class="btn small" id="fx-peer-fix">Fix it</button></div>
+        <div id="fx-remote" hidden></div>
+        <details class="passed" style="margin-top:14px"><summary>Let other laptops rescue this one</summary>
+          <p class="muted small" id="fx-rescue-state"></p>
+          <div class="btns" style="margin-top:6px"><button class="btn small" id="fx-rescue-toggle"></button><button class="btn small" id="fx-key" hidden>Set up a rescue key (no password for checks)</button></div>
+          <p class="muted small">If this window won't open at all, open a terminal and type <code>sudo pulse-rescue</code>. It runs the same checks and fixes.</p>
+        </details>
+      </div>
     </section>
 
     <!-- USAGE -->

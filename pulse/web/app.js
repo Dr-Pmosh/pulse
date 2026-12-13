@@ -4,6 +4,7 @@
 const HASH = new URLSearchParams(location.hash.slice(1));
 const TOKEN = HASH.get("t") || "";
 const SCAN_PATH = HASH.get("scan");
+const START_VIEW = HASH.get("view");
 history.replaceState(null, "", location.pathname);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -83,7 +84,7 @@ function go(view) {
   $$("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   try { localStorage.setItem("pulse.view", view); } catch (e) {}
-  ({ home: renderHome, usage: loadUsage, live: loadLive, cleanup: loadDupes, checks: renderChecks, network: loadNetwork, server: loadServer,
+  ({ home: renderHome, fix: loadFix, usage: loadUsage, live: loadLive, cleanup: loadDupes, checks: renderChecks, network: loadNetwork, server: loadServer,
      toolbox: loadToolbox, laptop: loadLaptop, settings: renderSettings })[view]();
   window.scrollTo(0, 0);
 }
@@ -201,7 +202,7 @@ async function runFix(actions, btn, quiet) {
   const label = btn.innerHTML; // our own static markup
   btn.disabled = true;
   refreshJobs(500);
-  if (actions.some((a) => !a.startsWith("open:") && !a.startsWith("terminal:") && a !== "clear_thumbnails")) toast("Enter your password in the window that appears…", 6000);
+  if (actions.some((a) => !a.startsWith("open:") && !a.startsWith("terminal:") && a !== "clear_thumbnails" && a !== "restart_sound")) toast("Enter your password in the window that appears…", 6000);
   let res = [];
   try {
     res = await api("/api/fix", { actions });
@@ -1344,6 +1345,270 @@ async function setupAccurate(d) {
   b.onclick = async () => { await runFix([`accurate_net:${p.accurate_installed ? "off" : "on"}`], b); loadUsage(); };
 }
 
+
+/* ---------- Fix it (Laptop Fixer) ---------- */
+const FX_SYMPTOMS = [["internet", "No internet"], ["slownet", "Slow internet"], ["wifi", "Wi-Fi"], ["slow", "Slow / freezing"], ["disk", "Disk full"],
+  ["updates", "Updates stuck"], ["battery", "Battery"], ["sound", "No sound"], ["bluetooth", "Bluetooth"], ["printer", "Printer"],
+  ["frozen", "Program frozen"]];
+const fx = { diag: null, symptom: null, loading: false };
+const AUTO = ["restart_network", "wifi_on", "fix_dns", "fix_vpn_dns"];
+const NO_PASSWORD = ["open_login", "restart_sound"];
+
+function fxRow(i) {
+  const li = el("li", { class: "finding" }, icon(i.level), el("div", { class: "t", text: i.title }));
+  const more = [i.detail, i.level !== "ok" ? i.explain : ""].filter(Boolean).join(" ");
+  if (more) li.append(el("div", { class: "d", text: more }));
+  if (i.fix && i.level !== "ok") {
+    const pw = !NO_PASSWORD.includes(i.fix);
+    const b = el("button", { class: "btn small act" }, i.fix_label || "Fix", pw ? " " : "", pw ? el("span", { class: "tag", text: "password" }) : null);
+    b.addEventListener("click", async () => { await runFix([i.fix], b); loadFix(true); });
+    li.append(b);
+  }
+  return li;
+}
+
+async function loadFix(recheck) {
+  if (!$("#fx-symptoms").childElementCount) {
+    $("#fx-symptoms").replaceChildren(...FX_SYMPTOMS.map(([k, n]) => el("button", { class: "chip", "data-k": k, onclick: () => fxSolve(k) }, n)));
+  }
+  loadFixSide();
+  if (fx.loading || (fx.diag && !recheck && Date.now() / 1000 - fx.diag.ts < 60)) return renderDiag();
+  fx.loading = true;
+  $("#fx-check").disabled = true; $("#fx-check").textContent = "Checking…";
+  try { fx.diag = await api("/api/fixer/diagnose"); } catch (e) { fx.diag = { error: e.message }; }
+  fx.loading = false;
+  $("#fx-check").disabled = false; $("#fx-check").textContent = "Check again";
+  renderDiag();
+}
+
+function renderDiag() {
+  const d = fx.diag; if (!d) return;
+  const box = $("#fx-items");
+  if (d.error) { box.replaceChildren(el("li", { class: "finding" }, icon("warn"), el("div", { class: "t", text: d.error }))); return; }
+  $("#fx-icon").innerHTML = ICON[d.level === "ok" ? "ok" : d.level];
+  $("#fx-title").textContent = d.verdict;
+  $("#fx-when").textContent = "Checked " + ago(d.ts);
+  const autoFixable = d.items.some((i) => i.level === "bad" && AUTO.includes(i.fix));
+  $("#fx-auto").hidden = !autoFixable;
+  $("#fx-sub").textContent = autoFixable ? "Press Fix it: Pulse repairs this step by step and backs up every setting it changes." :
+    d.level === "ok" ? "Nothing wrong found. If something still misbehaves, pick it below." : "See the list below; each problem has its own button.";
+  const bad = d.items.filter((i) => i.level !== "ok"), ok = d.items.filter((i) => i.level === "ok");
+  box.replaceChildren(...bad.map(fxRow));
+  if (ok.length) {
+    const det = el("details", { class: "passed" }, el("summary", { text: `${ok.length} passed` }), el("ul", { class: "findings" }, ...ok.map(fxRow)));
+    if (!bad.length) det.open = true;
+    box.append(el("li", {}, det));
+  }
+}
+$("#fx-check").addEventListener("click", () => loadFix(true));
+$("#fx-auto").addEventListener("click", async (e) => { await runFix(["auto_fix"], e.currentTarget); loadFix(true); });
+
+async function fxSolve(symptom) {
+  fx.symptom = symptom || null;
+  $$("#fx-symptoms .chip").forEach((c) => c.classList.toggle("on", c.dataset.k === symptom));
+  const out = $("#fx-solution"); out.hidden = false;
+  out.replaceChildren(el("p", { class: "muted", text: "Looking into it…" }));
+  let r; try { r = await api("/api/fixer/solve", { symptom: symptom || "", text: $("#fx-text").value }); } catch (e) { out.replaceChildren(el("p", { text: e.message })); return; }
+  if (r.error) { out.replaceChildren(el("p", {}, icon("warn"), " " + r.error)); return; }
+  fx.diag = r.report; renderDiag();
+  const kids = [el("h3", {}, icon(r.level === "ok" ? "ok" : r.level), " " + r.verdict)];
+  if (r.problems.length) kids.push(el("ul", { class: "findings" }, ...r.problems.map(fxRow)));
+  const x = r.extra || {};
+  if (x.site) kids.push(el("p", {}, icon(x.site.found && x.site.answers ? "ok" : "warn"), " " + x.site.verdict));
+  if (x.ladder) {
+    const SYMB = { ok: "ok", bad: "bad", skip: "info" };
+    kids.push(el("h3", { class: "small muted", text: "Step by step, from this laptop to the internet" }),
+      el("ol", { class: "ladder" }, ...x.ladder.map((l) => el("li", { class: l.state }, icon(SYMB[l.state]), " " + l.step +
+        (l.state === "skip" ? " (not checked: an earlier step failed)" : "")))));
+  }
+  if (x.wifi) kids.push(el("p", { class: "muted small", text: `Wi-Fi: signal ${x.wifi.signal ?? "?"}% · ${x.wifi.band || ""} · ${x.wifi.rate || ""}` }));
+  if (x.speed) {
+    const sp = x.speed, b = el("button", { class: "btn small" }, "Run a speed test");
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const j = await api("/api/speedtest", {}); refreshJobs(300); const done = await waitJob(j.id);
+        const res = done && done.result;
+        toast(res && res.down_mbps ? `${res.down_mbps} Mbps down, ${res.up_mbps} up` : "Speed test finished", 7000);
+      } catch (e) { toast(e.message); }
+      b.disabled = false;
+    });
+    kids.push(el("p", { class: "muted small", text: sp.last ? `Last speed test ${ago(sp.last.ts)}: ${num(sp.last.down)} Mbps down (usually about ${num(sp.usual)}).` : "No speed tests yet." }),
+      el("div", { class: "btns" }, b));
+  }
+  for (const g of r.guides) {
+    kids.push(el("h3", { class: "small muted", text: g.name }));
+    kids.push(el("ol", { class: "steps" }, ...g.steps.map((t) => el("li", { text: t }))));
+    const btns = g.fixes.map((f) => {
+      const b = el("button", { class: "btn small" }, f.label, f.root ? " " : "", f.root ? el("span", { class: "tag", text: "password" }) : null);
+      b.addEventListener("click", async () => { await runFix([f.action], b); loadFix(true); });
+      return b;
+    });
+    if (g.go) btns.push(el("button", { class: "btn small", onclick: () => go(g.go) }, "Open " + g.go[0].toUpperCase() + g.go.slice(1)));
+    if (btns.length) kids.push(el("div", { class: "btns" }, ...btns));
+  }
+  kids.push(el("p", { class: "muted small", text: "Still not fixed? Use AI help below, or copy the problem into any AI chat." }));
+  out.replaceChildren(...kids);
+}
+$("#fx-solve").addEventListener("click", () => fxSolve(null));
+$("#fx-text").addEventListener("keydown", (e) => { if (e.key === "Enter") fxSolve(null); });
+
+async function loadFixSide() {
+  let o; try { o = await api("/api/fixer"); } catch (e) { return; }
+  const wd = o.watchdog;
+  $("#fx-wd-state").textContent = wd.on ? "On" : "Off";
+  const t = $("#fx-wd-toggle");
+  t.replaceChildren(wd.on ? "Turn off" : "Turn on", " ", el("span", { class: "tag", text: "password" }));
+  t.onclick = async () => { await runFix(["watchdog_set:" + (wd.on ? "off" : "on")], t); loadFixSide(); };
+  const EV = { repaired: "ok", ok: "ok", failed: "bad", problem: "warn", paused: "warn", on: "info", off: "info" };
+  $("#fx-wd-log").replaceChildren(...(wd.events.length ? wd.events.slice(0, 8).map((x) => el("li", {}, icon(EV[x.event] || "info"), ` ${fmtTime(x.ts, "x")} · ${x.detail}`)) :
+    [el("li", { class: "muted", text: wd.on ? "Nothing has gone wrong yet." : "" })]));
+  const bk = o.backups;
+  $("#fx-backups").replaceChildren(...(bk.length ? bk.slice(0, 8).map((b) => el("div", { class: "kdc-row" },
+    el("span", { style: "flex:1;min-width:0" }, b.label, el("span", { class: "muted small", text: "  " + fmtTime(b.ts, "x") + (b.files.length ? " · " + b.files.join(", ") : "") })),
+    b.undone ? el("span", { class: "muted small", text: "undone" }) :
+      el("button", { class: "btn small", onclick: async (e) => { await runFix(["undo:" + b.id], e.currentTarget); loadFixSide(); loadFix(true); } }, "Undo"))) :
+    [el("p", { class: "muted small", text: "No changes yet." })]));
+  const rs = o.rescue;
+  $("#fx-peer-user").placeholder = rs.user || "user name";
+  $("#fx-rescue-state").textContent = rs.allowed ? (rs.mode === "tailscale" ? "On: your Tailscale devices can rescue this laptop (no open ports)." :
+    "On: laptops on your home network or Tailscale can rescue this one (asks for the password).") : "Off. Turn it on now, while everything works, so it's ready when something breaks.";
+  const rt = $("#fx-rescue-toggle");
+  rt.replaceChildren(rs.allowed ? "Turn off" : "Turn on", " ", el("span", { class: "tag", text: "password" }));
+  rt.onclick = async () => { await runFix(["rescue_access:" + (rs.allowed ? "off" : "on")], rt); loadFixSide(); };
+  $("#fx-key").hidden = !rs.ssh;
+  fx.rescue = rs;
+  const st = state.summary && state.summary.settings;
+  if (st) $$("#v-fix [data-set]").forEach((inp) => { const k = inp.dataset.set; if (inp.type === "checkbox") inp.checked = !!st[k]; else inp.value = String(st[k] ?? ""); });
+  loadPeers();
+  loadAi();
+  loadPhone();
+  loadKit();
+  loadHistory();
+}
+
+async function loadPhone() {
+  let p; try { p = await api("/api/fixer/phone"); } catch (e) { return; }
+  $("#fx-ph-state").textContent = p.on ? "On" : "Off";
+  const box = $("#fx-phone"), kids = [];
+  if (!p.tailscale) {
+    kids.push(el("p", { class: "muted small", text: "Needs Tailscale on this laptop and on your phone (same account): tailscale.com/download." }));
+  } else {
+    const t = el("button", { class: "btn small" }, p.on ? "Turn off phone page" : "Turn on phone page");
+    t.addEventListener("click", async () => { const r = await api("/api/fixer/phone", { on: !p.on }); toast(r.detail); loadPhone(); });
+    kids.push(el("div", { class: "btns", style: "margin-top:0" }, t));
+    if (p.on && p.url) kids.push(el("p", {}, "On your phone, open ", el("b", { text: p.url }), el("span", { class: "muted small", text: " (Tailscale app on). Bookmark it." })));
+    else if (p.on && !p.up) kids.push(el("p", { class: "muted small", text: "Waiting for Tailscale to connect on this laptop." }));
+  }
+  kids.push(el("details", { class: "passed" }, el("summary", { text: "SSH from your phone" }),
+    el("ol", { class: "steps small" },
+      el("li", { text: "Turn on rescue below (Let other laptops rescue this one). With Tailscale, that's Tailscale SSH: no open ports." }),
+      el("li", { text: "Install Termius (iPhone/Android) or JuiceSSH (Android). Keep the Tailscale app on." }),
+      el("li", {}, "New host: ", el("b", { text: p.ssh_name || "this laptop's Tailscale name" }), ", user ", el("b", { text: p.user || "your user name" }), "."),
+      el("li", {}, "Connected? Type ", el("code", { text: "sudo pulse-rescue" }), " and your password. It checks, fixes and asks before anything else."))));
+  box.replaceChildren(...kids);
+}
+
+async function loadKit() {
+  let ts; try { ts = await api("/api/fixer/kit"); } catch (e) { return; }
+  const box = $("#fx-kit");
+  box.replaceChildren(...ts.map((t) => el("div", { class: "kdc-row" },
+    el("span", { style: "flex:1;min-width:0", text: t.home ? t.name : `${t.name}  (${fmtBytes(t.free)} free)` }),
+    el("button", { class: "btn small", onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { const r = await api("/api/fixer/kit", { path: t.path }); toast(r.detail, 8000); } catch (err) { toast(err.message); }
+      b.disabled = false; } }, t.home ? "Save copy" : "Make rescue USB"))),
+    ...(ts.length < 2 ? [el("p", { class: "muted small", text: "Plug in a USB stick to make a rescue USB (about 1 MB; nothing on the stick is deleted)." })] : []));
+}
+
+async function loadHistory() {
+  let h; try { h = await api("/api/fixer/history"); } catch (e) { return; }
+  const box = $("#fx-history");
+  if (!h.connected) { box.replaceChildren(el("p", { class: "muted small", text: "Connect Pulse to Home Assistant (Server tab) to keep a shared fix history." })); return; }
+  if (h.error) { box.replaceChildren(el("p", { class: "muted small", text: h.error })); return; }
+  if (!h.items.length) { box.replaceChildren(el("p", { class: "muted small", text: "Nothing has needed fixing in the last 30 days." })); return; }
+  const KIND = { repaired: "ok", failed: "bad", paused: "warn", problem: "warn" };
+  const hosts = new Set(h.items.map((i) => i.host));
+  box.replaceChildren(el("ul", { class: "plain small hist" }, ...h.items.slice(0, 40).map((i) => el("li", {}, icon(KIND[i.kind] || "info"),
+    ` ${fmtTime(i.ts, "x")} · `, hosts.size > 1 ? el("b", { text: i.host + " · " }) : null, i.text,
+    el("span", { class: "muted", text: i.by ? `  (${i.by})` : "" })))));
+}
+$("#fx-hist-refresh").addEventListener("click", loadHistory);
+
+async function loadPeers() {
+  let ps; try { ps = await api("/api/fixer/peers"); } catch (e) { ps = []; }
+  const box = $("#fx-peers");
+  box.replaceChildren(...(ps.length ? ps.slice(0, 12).map((p) => el("div", { class: "kdc-row" },
+    el("span", { class: "dot" + (p.online ? " on" : "") }),
+    el("span", { style: "flex:1;min-width:0" }, p.name, el("span", { class: "muted small", text: `  ${p.via} · ${p.host}` })),
+    el("button", { class: "btn small", onclick: () => { $("#fx-peer-host").value = p.host; peerAct("check"); } }, "Check it"),
+    el("button", { class: "btn small", onclick: () => { $("#fx-peer-host").value = p.host; peerAct("fix"); } }, "Fix it"))) :
+    [el("p", { class: "muted small", text: "No other laptops found yet. Type a name or address below, or use Network → Look for devices." })]));
+}
+$("#fx-peers-refresh").addEventListener("click", loadPeers);
+
+async function peerAct(action) {
+  const user = $("#fx-peer-user").value.trim() || (fx.rescue && fx.rescue.user) || "", host = $("#fx-peer-host").value.trim();
+  if (!host) { toast("Pick a laptop or type its name"); return; }
+  const out = $("#fx-remote"); out.hidden = false;
+  if (action === "check") out.replaceChildren(el("p", { class: "muted", text: `Checking ${host}…` }));
+  let r; try { r = await api("/api/fixer/remote", { action, user, host }); } catch (e) { toast(e.message); return; }
+  if (action !== "check") { toast(r.detail, 6000); return; }
+  if (!r.ok) { out.replaceChildren(el("p", {}, icon("warn"), " " + r.detail)); return; }
+  const d = r.report, bad = d.items.filter((i) => i.level !== "ok");
+  out.replaceChildren(el("h3", {}, icon(d.level === "ok" ? "ok" : d.level), ` ${d.host}: ${d.verdict}`),
+    el("ul", { class: "findings" }, ...bad.map((i) => el("li", { class: "finding" }, icon(i.level), el("div", { class: "t", text: i.title }),
+      i.detail ? el("div", { class: "d", text: i.detail }) : null))),
+    bad.length ? el("div", { class: "btns" }, el("button", { class: "btn primary small", onclick: () => peerAct("fix") }, "Fix it")) : null);
+}
+$("#fx-peer-check").addEventListener("click", () => peerAct("check"));
+$("#fx-peer-fix").addEventListener("click", () => peerAct("fix"));
+$("#fx-key").addEventListener("click", () => { if (!$("#fx-peer-host").value.trim()) { toast("Type the other laptop's name first (in Rescue another laptop)"); return; } peerAct("key"); });
+
+async function loadAi() {
+  let a; try { a = await api("/api/ai"); } catch (e) { return; }
+  $("#fx-ask").hidden = !(a.has_key && a.ready);
+  const box = $("#fx-ai-setup");
+  if (a.has_key && a.ready) {
+    box.replaceChildren(el("button", { class: "link small", onclick: async () => { await api("/api/ai/key", { key: "" }); loadAi(); } }, "Remove AI key"));
+    return;
+  }
+  const kids = [];
+  if (!a.ready) {
+    const b = el("button", { class: "btn small" }, "Set up AI help");
+    b.addEventListener("click", async () => {
+      if (!a.can_setup) { await runFix(["install_ai_tools"], b); }
+      const j = await api("/api/ai/setup", {}); refreshJobs(300);
+      const done = await waitJob(j.id);
+      toast(done && done.state === "done" ? "AI help is set up" : "Setup failed: " + ((done && done.error) || "unknown"), 7000);
+      loadAi();
+    });
+    kids.push(el("div", { class: "btns" }, b, el("span", { class: "muted small", text: "Downloads the official Anthropic library into Pulse's own folder (needs internet once)." })));
+  }
+  if (!a.has_key) {
+    const inp = el("input", { type: "password", spellcheck: "false", autocomplete: "off", placeholder: "Anthropic API key (sk-ant-…)" });
+    const save = el("button", { class: "btn small", onclick: async () => { const r = await api("/api/ai/key", { key: inp.value }); toast(r.detail); loadAi(); } }, "Save");
+    kids.push(el("div", { class: "form-row" }, inp, save),
+      el("p", { class: "muted small", text: "Get a key at console.anthropic.com → API keys. It stays on this laptop, readable only by you. Questions cost a few cents each." }));
+  }
+  box.replaceChildren(...kids);
+}
+$("#fx-ask").addEventListener("click", async (e) => {
+  const b = e.currentTarget, out = $("#fx-ai-answer");
+  b.disabled = true; out.hidden = false; out.textContent = "Asking…";
+  const text = [fx.symptom ? (FX_SYMPTOMS.find((x) => x[0] === fx.symptom) || [])[1] : "", $("#fx-text").value].filter(Boolean).join(": ");
+  try { const r = await api("/api/ai/ask", { text }); out.textContent = r.text; } catch (err) { out.textContent = err.message; }
+  b.disabled = false;
+});
+$("#fx-copy").addEventListener("click", async () => {
+  const text = [fx.symptom ? (FX_SYMPTOMS.find((x) => x[0] === fx.symptom) || [])[1] : "", $("#fx-text").value].filter(Boolean).join(": ");
+  try {
+    const r = await api("/api/fixer/report", { text });
+    await navigator.clipboard.writeText(r.text);
+    toast("Copied. Paste it into any AI chat (personal details left out).");
+  } catch (e) { toast("Couldn't copy: " + e.message); }
+});
+
 /* ---------- updates ---------- */
 async function loadUpdate() {
   let d; try { d = await api("/api/update"); } catch (e) { return; }
@@ -1363,7 +1628,8 @@ addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout((
     sel.prepend(el("option", { value: SCAN_PATH, text: home(SCAN_PATH) }));
     sel.value = SCAN_PATH;
     go("cleanup"); startScan(SCAN_PATH);
-  } else go($("#v-" + v) ? v : "home");
+  } else if (START_VIEW && $("#v-" + START_VIEW)) go(START_VIEW);
+  else go($("#v-" + v) ? v : "home");
   setInterval(() => { if (document.visibilityState === "visible" && state.view === "home") loadSummary(); }, 60000);
   refreshJobs();
 })();

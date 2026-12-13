@@ -287,7 +287,10 @@ def check_security(con, settings):
                      "Encrypting your home folder or a vault (e.g. with Vaults/gocryptfs) is a lighter option."))
     if have("systemctl"):
         rc, so, _ = sh(["systemctl", "is-active", "ssh"])
-        if so.strip() == "active":
+        if so.strip() == "active" and os.path.exists("/etc/pulse/rescue-access"):
+            out.append(F("ssh", "Security", "ok", "Remote rescue is on (SSH)",
+                         "Your other laptops can fix this one from the home network or Tailscale. Turn it off in Fix it."))
+        elif so.strip() == "active":
             out.append(F("ssh", "Security", "warn", "Remote login (SSH) is switched on",
                          "Lets other computers log in to this laptop. Turn it off unless you use it.",
                          fix("disable_ssh", "Turn off", safe=False)))

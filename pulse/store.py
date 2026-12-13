@@ -20,6 +20,9 @@ DEFAULTS = {
     "server_host": "homeassistant.local:8123",
     "lan_autoscan": True,
     "photos_url": "",
+    "fix_history_server": True,
+    "fix_alerts_phone": True,
+    "alert_service": "notify.notify",
 }
 
 SCHEMA = """

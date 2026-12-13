@@ -355,3 +355,17 @@ pre.report { max-height: 360px; overflow: auto; background: var(--surface-2); pa
 .movebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .movebar select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--ink); }
 .drow.cold { grid-template-columns: auto 1fr auto auto auto; cursor: pointer; }
+
+/* Fix it (Laptop Fixer) */
+#fx-solution { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+#fx-solution h3 { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 15px; }
+#fx-solution h3.small { font-size: 13px; margin-top: 14px; }
+#fx-remote { margin-top: 12px; }
+#fx-remote h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+#fx-wd-log li { display: flex; align-items: center; gap: 6px; list-style: none; margin-left: -20px; }
+.ai-answer { margin-top: 12px; background: var(--surface-2); padding: 12px 14px; border-radius: 8px; white-space: pre-wrap; line-height: 1.5; }
+#fix-safe:not([hidden]) + #home-fixit, #fx-check + #fx-auto { margin-left: 8px; }
+ol.ladder { list-style: none; padding: 0; margin: 6px 0; }
+ol.ladder li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+ol.ladder li.skip { color: var(--ink-2); }
+ul.hist li { display: flex; align-items: center; gap: 6px; list-style: none; margin-left: -20px; flex-wrap: wrap; }

@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION, appnet, checks, homeserver, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
+from . import VERSION, ai, appnet, checks, fixer, homeserver, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
@@ -144,6 +144,8 @@ def fix_label(acts):
         return "Starting drive test"
     if a.startswith("tlp_mode"):
         return "Changing battery mode"
+    if fixer.ROOT_ACTIONS.fullmatch(a):
+        return fixer.label(a)
     return FIX_NAMES.get(a.split(":")[0], "Applying changes (waiting for password)")
 
 
@@ -308,6 +310,10 @@ def run_fixes(con, actions):
     for a in actions:  # drive tests: only real drive names, only these three commands
         if _re.fullmatch(r"smart_dump|smart_test:(short|long):[a-z0-9]+|smart_abort:[a-z0-9]+|tlp_mode:(saver|balanced|performance)|tlp_report|accurate_net:(on|off)", a):
             known.setdefault(a, {"action": a, "root": True})
+        if fixer.ROOT_ACTIONS.fullmatch(a):  # Laptop Fixer repairs (the helper checks them again)
+            known.setdefault(a, {"action": a, "root": True})
+        if a in fixer.USER_FIXES:
+            known.setdefault(a, {"action": a, "root": False})
     root_actions = [a for a in actions if a in known and known[a]["root"]]
     if root_actions:
         try:
@@ -324,7 +330,10 @@ def run_fixes(con, actions):
     for a in actions:
         if a in root_actions:
             continue
-        if a == "clear_thumbnails":
+        if a in fixer.USER_FIXES:
+            ok, msg = fixer.user_fix(a)
+            results.append({"action": a, "ok": ok, "detail": msg})
+        elif a == "clear_thumbnails":
             import shutil
             shutil.rmtree(os.path.expanduser("~/.cache/thumbnails"), ignore_errors=True)
             results.append({"action": a, "ok": True, "detail": "Thumbnail cache cleared"})
@@ -440,6 +449,21 @@ class Handler(BaseHTTPRequestHandler):
                     except homeserver.HAError as e:
                         out.update({"connected": False, "error": str(e)})
                 return self._send(200, out)
+            if u.path == "/api/fixer":
+                return self._send(200, fixer.overview())
+            if u.path == "/api/fixer/diagnose":
+                with jobs.track("diagnose", "Checking this laptop"):
+                    return self._send(200, fixer.diagnose())
+            if u.path == "/api/fixer/history":
+                return self._send(200, fixer.history())
+            if u.path == "/api/fixer/kit":
+                return self._send(200, fixer.kit_targets())
+            if u.path == "/api/fixer/phone":
+                return self._send(200, fixer.phone_status())
+            if u.path == "/api/fixer/peers":
+                return self._send(200, fixer.peers(con))
+            if u.path == "/api/ai":
+                return self._send(200, ai.status())
             if u.path == "/api/hardware":
                 return self._send(200, hardware())
             if u.path == "/api/report":
@@ -581,6 +605,53 @@ class Handler(BaseHTTPRequestHandler):
                 store.log_action(con, f"server:{body.get('domain')}.{body.get('service')}", res["ok"],
                                  f"{ent or 'server'}: {res['detail']}")
                 return self._send(200, res)
+            if self.path == "/api/fixer/solve":
+                with jobs.track("solve", "Looking into the problem"):
+                    return self._send(200, fixer.solve(str(body.get("symptom", "")), str(body.get("text", ""))[:2000], con))
+            if self.path == "/api/fixer/remote":
+                act, user, host = str(body.get("action", "")), str(body.get("user", "")), str(body.get("host", "")).strip()
+                try:
+                    if act == "check":
+                        with jobs.track("remote", f"Checking {host}"):
+                            res = fixer.remote_check(user, host)
+                    elif act in ("fix", "key"):
+                        ok, msg = (fixer.remote_fix if act == "fix" else fixer.setup_key)(user, host)
+                        res = {"ok": ok, "detail": msg}
+                    else:
+                        return self._send(400, {"error": "unknown action"})
+                except ValueError as e:
+                    return self._send(200, {"ok": False, "detail": str(e)})
+                store.log_action(con, f"rescue_{act}", res["ok"], f"{host}: {res.get('detail') or 'checked'}")
+                return self._send(200, res)
+            if self.path == "/api/fixer/kit":
+                dest = str(body.get("path", ""))
+                try:
+                    with jobs.track("kit", "Making the rescue kit"):
+                        res = fixer.make_kit(dest)
+                except (ValueError, OSError) as e:
+                    res = {"ok": False, "detail": str(e)[:300]}
+                store.log_action(con, "rescue_kit", res["ok"], res["detail"])
+                return self._send(200, res)
+            if self.path == "/api/fixer/phone":
+                ok, msg = fixer.phone_set(bool(body.get("on")))
+                store.log_action(con, "phone_access", ok, msg)
+                return self._send(200, {"ok": ok, "detail": msg})
+            if self.path == "/api/fixer/report":
+                d = fixer.diagnose()
+                return self._send(200, {"text": fixer.ai_report(str(body.get("text", ""))[:2000], d)})
+            if self.path == "/api/ai/key":
+                res = ai.save_key(str(body.get("key", "")))
+                store.log_action(con, "ai_key", res["ok"], res["detail"])
+                return self._send(200, res)
+            if self.path == "/api/ai/setup":
+                return self._send(200, jobs.start("aisetup", "Setting up AI help", ai.setup).as_dict())
+            if self.path == "/api/ai/ask":
+                q = str(body.get("text", ""))[:2000]
+                with jobs.track("ai", "Asking the AI"):
+                    d = fixer.diagnose()
+                    res = ai.ask(fixer.ai_report(q, d))
+                store.log_action(con, "ai_ask", res.get("ok", False), q[:200])
+                return self._send(200, res)
             if self.path == "/api/settings":
                 return self._send(200, store.save_settings(body))
             return self._send(404, {"error": "not found"})
@@ -633,6 +704,8 @@ def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--cleanup":  # from Nemo's right-click "Find duplicates here"
         from urllib.parse import quote
         url += "&scan=" + quote(sys.argv[2])
+    if "--fix" in sys.argv[1:]:  # the "Fix my laptop" launcher opens straight on the Fix it tab
+        url += "&view=fix"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if os.environ.get("PULSE_NO_WINDOW"):
         print(url, flush=True)

@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from . import appnet, network, rollup, sensors, speedtest, store
+from . import appnet, fixer, network, rollup, sensors, speedtest, store
 
 INTERVAL = 60
 
@@ -127,6 +127,10 @@ def main():
                     network.scan(con)
             except Exception:
                 pass
+        try:  # Laptop Fixer: share fix history with the home server and send phone alerts
+            fixer.forward(con, settings)
+        except Exception:
+            pass
         if now - last_prune >= 86400:
             prune(con, settings["keep_days"])
             last_prune = now

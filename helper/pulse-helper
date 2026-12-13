@@ -273,6 +273,764 @@ def a_tlp_report(_):
     r = subprocess.run(["tlp-stat", "-s", "-b", "-p", "-t"], capture_output=True, text=True, env=ENV, timeout=60)
     return r.returncode == 0, (r.stdout + r.stderr)[-20000:]
 
+# =====================================================================================
+# Laptop Fixer: offline diagnosis, one-click repairs, snapshots + undo, watchdog, rescue
+# Everything here works without the internet. Every change is backed up first.
+# =====================================================================================
+import random
+import re
+import shutil
+import socket
+import struct
+import threading
+import time
+
+SNAP_DIR = "/var/lib/pulse/snapshots"
+SNAP_INDEX = "/var/lib/pulse/snapshots.json"      # readable list (paths and labels only, no contents)
+WATCH_LOG = "/var/lib/pulse/watchdog.log"
+WATCH_STATE = "/var/lib/pulse/watchdog-state.json"
+WATCH_SERVICE = "/etc/systemd/system/pulse-watchdog.service"
+WATCH_TIMER = "/etc/systemd/system/pulse-watchdog.timer"
+WATCH_PATH = "/etc/systemd/system/pulse-watchdog-now.path"
+REQ_DIR = "/var/lib/pulse/requests"
+RESCUE_MARK = "/etc/pulse/rescue-access"
+RESOLV = "/etc/resolv.conf"
+STUB = "/run/systemd/resolve/stub-resolv.conf"
+TAILSCALE_DNS = "100.100.100.100"
+TEST_NAME = "debian.org"
+PUBLIC_DNS = ["1.1.1.1", "9.9.9.9", "8.8.8.8"]
+IS_ROOT = os.geteuid() == 0
+
+
+def out_of(cmd, timeout=10):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ENV)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def have(cmd):
+    return shutil.which(cmd, path=ENV["PATH"]) is not None
+
+
+def readf(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+# ------------------------------------------------------------------ small network probes
+def dns_query(server, name=TEST_NAME, timeout=2.0):
+    """Ask one DNS server directly (no system resolver). True if it answers with an address."""
+    qid = random.randint(0, 0xFFFF)
+    q = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
+    q += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0" + struct.pack(">HH", 1, 1)
+    fam = socket.AF_INET6 if ":" in server else socket.AF_INET
+    s = socket.socket(fam, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(q, (server, 53))
+        data, _ = s.recvfrom(1500)
+        rid, flags, _, an = struct.unpack(">HHHH", data[:8])
+        return rid == qid and (flags & 0xF) == 0 and an > 0
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def system_resolves(name=TEST_NAME, timeout=5.0):
+    """Use the laptop's normal name lookup (what browsers use), with a time limit."""
+    res = []
+    t = threading.Thread(target=lambda: res.append(bool(socket.getaddrinfo(name, 443))), daemon=True)
+    t.start()
+    t.join(timeout)
+    return bool(res and res[0])
+
+
+def tcp_ok(ip, port=443, timeout=2.5):
+    try:
+        socket.create_connection((ip, port), timeout=timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def ping_ok(ip):
+    return out_of(["ping", "-n", "-c", "1", "-W", "1", ip], timeout=4)[0] == 0
+
+
+def default_route():
+    rc, so = out_of(["ip", "-j", "-4", "route", "show", "default"])
+    try:
+        r = json.loads(so or "[]")
+        return (r[0].get("dev"), r[0].get("gateway")) if r else (None, None)
+    except ValueError:
+        return None, None
+
+
+def resolv_info():
+    link = os.readlink(RESOLV) if os.path.islink(RESOLV) else None
+    text = readf(RESOLV)
+    servers = [l.split()[1] for l in text.splitlines() if l.strip().startswith("nameserver") and len(l.split()) > 1]
+    return {"link": link, "servers": servers, "exists": os.path.exists(RESOLV), "managed_by_vpn":
+            TAILSCALE_DNS in servers or "tailscale" in text.lower()}
+
+
+def unit_active(unit):
+    return out_of(["systemctl", "is-active", unit])[1].strip() == "active"
+
+
+def unit_exists(unit):
+    rc, so = out_of(["systemctl", "list-unit-files", unit, "--no-legend"])
+    return unit.split(".")[0] in so
+
+
+def tailscale_state():
+    if not have("tailscale"):
+        return None
+    rc, so = out_of(["tailscale", "status", "--json"], timeout=6)
+    try:
+        j = json.loads(so)
+    except ValueError:
+        return {"state": "Stopped" if not unit_active("tailscaled") else "Unknown", "peers": []}
+    peers = []
+    for p in (j.get("Peer") or {}).values():
+        peers.append({"name": p.get("HostName"), "dns": (p.get("DNSName") or "").rstrip("."),
+                      "ip": (p.get("TailscaleIPs") or [None])[0], "online": bool(p.get("Online")), "os": p.get("OS")})
+    return {"state": j.get("BackendState"), "peers": peers, "self": ((j.get("Self") or {}).get("HostName"))}
+
+
+# ------------------------------------------------------------------ diagnosis
+def R(id, area, level, title, detail="", fix=None, fix_label=None, explain=""):
+    return {"id": id, "area": area, "level": level, "title": title, "detail": detail,
+            "fix": fix, "fix_label": fix_label, "explain": explain}
+
+
+def portal_state():
+    """NetworkManager's own check: 'portal' means a hotel/cafe Wi-Fi wants you to log in first."""
+    if not have("nmcli"):
+        return None
+    rc, so = out_of(["nmcli", "-t", "networking", "connectivity", "check"], timeout=12)
+    return so.strip() or None
+
+
+def diag_network():
+    """The network ladder: service -> Wi-Fi radio -> connected -> router -> internet -> names (DNS)."""
+    out, facts = _diag_network()
+    ladder = []
+    for step, key in (("Network service", "net-service"), ("Wi-Fi radio", "wifi"), ("Connected to a network", "net-link"),
+                      ("Router answers", "router"), ("Internet reachable", "internet"), ("Website names work (DNS)", "dns")):
+        hit = [i for i in out if i["id"] == key or (key == "wifi" and i["id"].startswith("wifi"))]
+        bad = any(i["level"] == "bad" for i in hit) or (key == "internet" and any(i["id"] == "portal" for i in out))
+        reached = not any(l["state"] == "bad" for l in ladder)
+        ladder.append({"step": step, "state": "bad" if bad else ("ok" if reached else "skip")})
+    facts["ladder"] = ladder
+    return out, facts
+
+
+def _diag_network():
+    out = []
+    nm = unit_active("NetworkManager")
+    if not nm and unit_exists("NetworkManager.service"):
+        out.append(R("net-service", "Internet", "bad", "The network service has stopped",
+                     "NetworkManager isn't running, so nothing can connect.", "restart_network", "Restart network",
+                     "NetworkManager is the part of Linux that connects to Wi-Fi and cables. Restarting it is safe."))
+    rc, so = out_of(["rfkill", "-J"]) if have("rfkill") else (1, "")
+    try:
+        radios = [d for d in json.loads(so or "{}").get("rfkilldevices", []) if d.get("type") == "wlan"]
+    except ValueError:
+        radios = []
+    if any(d.get("hard") == "blocked" for d in radios):
+        out.append(R("wifi-hard", "Wi-Fi", "bad", "Wi-Fi is switched off by a key or switch",
+                     "Press the Wi-Fi/flight-mode key (often Fn + F8 on ThinkPads) or flip the switch on the side.",
+                     explain="This is a hardware off switch; software can't override it."))
+    elif any(d.get("soft") == "blocked" for d in radios):
+        out.append(R("wifi-soft", "Wi-Fi", "bad", "Wi-Fi is turned off (flight mode)", "", "wifi_on", "Turn Wi-Fi on",
+                     "Flight mode or a settings switch turned the Wi-Fi radio off."))
+    elif radios:
+        out.append(R("wifi", "Wi-Fi", "ok", "Wi-Fi radio is on"))
+    dev, gw = default_route()
+    if not dev:
+        if not any(r["level"] == "bad" for r in out):
+            can = unit_exists("NetworkManager.service")
+            out.append(R("net-link", "Internet", "bad", "Not connected to any network",
+                         "No Wi-Fi network or cable is connected. Pick your Wi-Fi from the network icon" +
+                         (", or press Reconnect." if can else "."), "restart_network" if can else None,
+                         "Reconnect" if can else None,
+                         "The laptop has no route out to the internet. Reconnecting usually rejoins the last known Wi-Fi."))
+        return out, {"connected": False}
+    facts = {"connected": True, "dev": dev, "gateway": gw}
+    router = bool(gw) and (ping_ok(gw) or tcp_ok(gw, 80, 1.5) or tcp_ok(gw, 53, 1.5))
+    facts["router"] = router
+    by_ip = any(tcp_ok(ip) for ip in PUBLIC_DNS[:2])
+    facts["internet"] = by_ip
+    if not router and not by_ip:
+        out.append(R("router", "Internet", "bad", "Your router isn't answering",
+                     "Connected, but the router doesn't reply. Try Reconnect; if that fails, unplug the router for 30 seconds.",
+                     "restart_network", "Reconnect",
+                     "The laptop reaches the Wi-Fi/cable but the router box itself isn't responding."))
+        return out, facts
+    if not by_ip and portal_state() == "portal":
+        out.append(R("portal", "Internet", "bad", "This Wi-Fi wants you to log in first (hotel, cafe, train)",
+                     "Open the login page and accept the terms; then the internet works.", "open_login", "Open login page",
+                     "Public Wi-Fi blocks everything until you click 'accept' on its own page."))
+        facts["portal"] = True
+        return out, facts
+    if not by_ip:
+        out.append(R("internet", "Internet", "bad", "The router works, but there's no internet behind it",
+                     "This is usually your internet provider or the router's connection, not this laptop. "
+                     "Check the router's lights, or restart it.",
+                     explain="Pulse tried to reach well-known internet addresses directly and got no answer."))
+        return out, facts
+    out.append(R("internet", "Internet", "ok", "Internet connection works"))
+    ri = resolv_info()
+    facts["resolv"] = ri
+    ts = tailscale_state()
+    facts["tailscale"] = ts and ts["state"]
+    sys_ok = system_resolves()
+    facts["dns"] = sys_ok
+    if sys_ok:
+        out.append(R("dns", "Internet", "ok", "Website names work (DNS)"))
+    else:
+        public_ok = any(dns_query(s) for s in PUBLIC_DNS[:2])
+        vpn = ri["managed_by_vpn"]
+        if not ri["exists"] or not ri["servers"] and not ri["link"]:
+            detail = "The file that says where to look up names (/etc/resolv.conf) is missing or empty."
+        elif vpn and ts and ts["state"] != "Running":
+            detail = "Tailscale (VPN) took over name lookups but isn't connected now, so lookups go nowhere."
+        elif vpn:
+            detail = "Name lookups go through Tailscale (VPN) and it isn't answering."
+        else:
+            detail = "The internet works, but names like google.com can't be looked up."
+        if vpn and have("tailscale"):
+            out.append(R("dns", "Internet", "bad", "Websites don't open: the VPN broke name lookups (DNS)", detail,
+                         "fix_vpn_dns", "Fix it", "Tells Tailscale to stop taking over DNS and restores the normal setup. "
+                         "Tailscale keeps working (use full names or IPs for your devices). Undo puts it back."))
+        else:
+            out.append(R("dns", "Internet", "bad", "Websites don't open: name lookups (DNS) are broken", detail,
+                         "fix_dns", "Fix it", "Restores the normal DNS setup (a backup is made first)."
+                         + ("" if public_ok else " Public DNS servers also didn't answer, so your network may block them.")))
+    if ts:
+        if ts["state"] == "Running":
+            out.append(R("vpn", "VPN", "ok", "Tailscale (VPN) is connected", f"{sum(p['online'] for p in ts['peers'])} of your devices online"))
+        elif ts["state"] == "NeedsLogin":
+            out.append(R("vpn", "VPN", "info", "Tailscale (VPN) needs you to sign in again", "Run 'sudo tailscale up' or open Tailscale.",
+                         explain="Your Tailscale sign-in expired. Other internet use is not affected."))
+        else:
+            out.append(R("vpn", "VPN", "info", "Tailscale (VPN) is off", "Fine unless you need your home server from outside."))
+    if not have("timedatectl"):
+        return out, facts
+    rc, so = out_of(["timedatectl", "show", "-p", "NTP", "-p", "NTPSynchronized"])
+    kv = dict(l.split("=", 1) for l in so.splitlines() if "=" in l)
+    if kv.get("NTP") == "no":
+        out.append(R("clock", "Internet", "warn", "The clock isn't kept in sync",
+                     "A wrong clock makes secure websites fail with certificate errors.", "sync_time", "Keep clock in sync",
+                     "Turns on automatic time from the internet (standard setting)."))
+    return out, facts
+
+
+def diag_system():
+    out = []
+    # disk
+    for mount, label in (("/", "System drive"), ("/home", "Home folder")):
+        if mount == "/home" and (not os.path.isdir("/home") or os.stat("/home").st_dev == os.stat("/").st_dev):
+            continue
+        st = os.statvfs(mount)
+        free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+        pct = 100 * free / total if total else 100
+        gb = free / 1e9
+        if gb < 1 or pct < 3:
+            out.append(R("disk" + mount, "Disk", "bad", f"{label} is full ({gb:.1f} GB free)",
+                         "Programs and updates fail when the drive is full.", "free_space", "Free space safely",
+                         "Clears downloaded update files and old system logs. Your own files are never touched."))
+        elif gb < 5 or pct < 8:
+            out.append(R("disk" + mount, "Disk", "warn", f"{label} is nearly full ({gb:.1f} GB free)", "",
+                         "free_space", "Free space safely", "Clears downloaded update files and old system logs only."))
+        else:
+            out.append(R("disk" + mount, "Disk", "ok", f"{label}: {gb:.0f} GB free"))
+    # memory + swap
+    mi = {l.split(":")[0]: int(l.split()[1]) for l in readf("/proc/meminfo").splitlines() if l.split()[1:2] and l.split()[1].isdigit()}
+    avail, total = mi.get("MemAvailable", 0), mi.get("MemTotal", 1)
+    swap_t, swap_f = mi.get("SwapTotal", 0), mi.get("SwapFree", 0)
+    if avail / total < 0.05:
+        out.append(R("ram", "Memory", "bad", "Memory is almost full", "Close some programs or browser tabs (see Live → programs).",
+                     explain="When memory runs out, the laptop freezes while it shuffles data around."))
+    elif avail / total < 0.15:
+        out.append(R("ram", "Memory", "warn", f"Memory is getting full ({100 * (1 - avail / total):.0f}% used)",
+                     "Closing a few browser tabs helps."))
+    else:
+        out.append(R("ram", "Memory", "ok", f"Memory is fine ({100 * (1 - avail / total):.0f}% used)"))
+    if swap_t == 0:
+        out.append(R("swap", "Memory", "info", "No swap space", "Without swap, the laptop can freeze instead of slowing down when memory is full."))
+    elif swap_t and (swap_t - swap_f) / swap_t > 0.8:
+        out.append(R("swap", "Memory", "warn", "Swap is almost full", "Memory is under pressure. Restarting heavy programs helps."))
+    # battery
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        cap = readf(bat + "/capacity").strip()
+        status = readf(bat + "/status").strip()
+        full = readf(bat + "/energy_full").strip() or readf(bat + "/charge_full").strip()
+        design = readf(bat + "/energy_full_design").strip() or readf(bat + "/charge_full_design").strip()
+        health = int(100 * int(full) / int(design)) if full.isdigit() and design.isdigit() and int(design) else None
+        name = os.path.basename(bat)
+        if cap.isdigit() and int(cap) <= 10 and status == "Discharging":
+            out.append(R("bat-" + name, "Battery", "bad", f"Battery {name} is almost empty ({cap}%)", "Plug in the charger."))
+        elif health is not None and health < 50:
+            out.append(R("bat-" + name, "Battery", "warn", f"Battery {name} is worn ({health}% of new)", "It holds about half its original charge; consider replacing it."))
+        elif status == "Not charging" and cap.isdigit() and int(cap) < 50 and not os.path.exists(BAT_CONF):
+            out.append(R("bat-" + name, "Battery", "warn", f"Battery {name} isn't charging", "Check the charger and its cable."))
+        else:
+            out.append(R("bat-" + name, "Battery", "ok", f"Battery {name}: {cap or '?'}%" + (f", health {health}%" if health else "")))
+    # failed services
+    rc, so = out_of(["systemctl", "--failed", "--no-legend", "--plain", "--type=service"])
+    failed = [l.split()[0] for l in so.splitlines() if l.split()]
+    for u in failed[:6]:
+        out.append(R("svc-" + u, "Services", "warn", f"A background service failed: {u.removesuffix('.service')}",
+                     "Restarting it often helps. If it keeps failing, it's safe to ignore unless something you use is broken.",
+                     f"restart_unit:{u}", "Restart it", "Background services do jobs like printing, Bluetooth or updates."))
+    if not failed:
+        out.append(R("svc", "Services", "ok", "All background services are running"))
+    # updates / package system
+    busy = out_of(["pgrep", "-x", "-l", "apt|apt-get|dpkg|unattended-upgr|mintupdate-cli|aptd"])[1].strip()
+    interrupted = bool(glob.glob("/var/lib/dpkg/updates/*"))
+    if interrupted and not busy:
+        out.append(R("pkgs", "Updates", "bad", "An update was interrupted and left the system half-updated",
+                     "New installs and updates will fail until this is finished.", "repair_packages", "Finish and repair",
+                     "Runs the standard repair (dpkg --configure -a, then apt fix). It only completes what was started."))
+    elif busy:
+        out.append(R("pkgs", "Updates", "info", "Updates are installing right now", "Wait for them to finish before shutting down."))
+    else:
+        out.append(R("pkgs", "Updates", "ok", "The update system is healthy"))
+    return out
+
+
+def diagnose():
+    net, facts = diag_network()
+    items = net + diag_system()
+    rank = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
+    items.sort(key=lambda r: rank[r["level"]])
+    bad = [r for r in items if r["level"] == "bad"]
+    warn = [r for r in items if r["level"] == "warn"]
+    if bad:
+        verdict = bad[0]["title"] + (f" (and {len(bad) - 1} more problem{'s' if len(bad) > 2 else ''})" if len(bad) > 1 else "")
+    elif warn:
+        verdict = f"Working, but {len(warn)} thing{'s' if len(warn) > 1 else ''} could be better"
+    else:
+        verdict = "Everything looks fine"
+    return {"ts": int(time.time()), "host": socket.gethostname(), "verdict": verdict,
+            "level": "bad" if bad else "warn" if warn else "ok", "items": items, "facts": facts}
+
+
+def a_diagnose(_):
+    return True, json.dumps(diagnose())
+
+
+# ------------------------------------------------------------------ snapshots + undo
+def _index():
+    try:
+        with open(SNAP_INDEX) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _save_index(idx):
+    os.makedirs(os.path.dirname(SNAP_INDEX), exist_ok=True)
+    tmp = SNAP_INDEX + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(idx[-60:], f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, SNAP_INDEX)
+
+
+def snapshot(label, paths, undo_cmds=()):
+    """Copy files (or remember symlinks / that they didn't exist) before changing anything."""
+    sid = time.strftime("%Y%m%d-%H%M%S") + f"-{random.randint(100, 999)}"
+    d = os.path.join(SNAP_DIR, sid)
+    os.makedirs(d, mode=0o700)
+    os.chmod(SNAP_DIR, 0o700)
+    entries = []
+    for i, p in enumerate(paths):
+        e = {"path": p}
+        if os.path.islink(p):
+            e["link"] = os.readlink(p)
+        elif os.path.isfile(p):
+            st = os.stat(p)
+            e.update(copy=f"f{i}", mode=st.st_mode & 0o7777, uid=st.st_uid, gid=st.st_gid)
+            shutil.copy2(p, os.path.join(d, f"f{i}"))
+        else:
+            e["absent"] = True
+        entries.append(e)
+    with open(os.path.join(d, "manifest.json"), "w") as f:
+        json.dump({"label": label, "entries": entries, "undo": list(undo_cmds)}, f)
+    idx = _index()
+    idx.append({"id": sid, "ts": int(time.time()), "label": label, "files": list(paths), "undone": False})
+    _save_index(idx)
+    for old in idx[:-60]:  # keep the newest 60
+        shutil.rmtree(os.path.join(SNAP_DIR, old["id"]), ignore_errors=True)
+    return sid
+
+
+UNDO_ALLOWED = {("tailscale", "set", "--accept-dns=true"), ("systemctl", "try-restart", "systemd-resolved"),
+                ("systemctl", "try-restart", "NetworkManager"), ("timedatectl", "set-ntp", "false")}
+
+
+def a_undo(sid):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{3}", sid or ""):
+        return False, "unknown snapshot"
+    d = os.path.join(SNAP_DIR, sid)
+    try:
+        with open(os.path.join(d, "manifest.json")) as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        return False, "That backup no longer exists"
+    snapshot(f"Before undoing: {m['label']}", [e["path"] for e in m["entries"]])  # so undo can be undone too
+    for e in m["entries"]:
+        p = e["path"]
+        if os.path.lexists(p) and ("link" in e or "copy" in e or e.get("absent")):
+            os.remove(p)
+        if "link" in e:
+            os.symlink(e["link"], p)
+        elif "copy" in e:
+            shutil.copy2(os.path.join(d, e["copy"]), p)
+            os.chown(p, e["uid"], e["gid"])
+            os.chmod(p, e["mode"])
+    for cmd in m.get("undo", []):
+        if tuple(cmd) in UNDO_ALLOWED:
+            run(cmd, timeout=60)
+    run(["systemctl", "try-restart", "systemd-resolved"], timeout=30)
+    idx = _index()
+    for i in idx:
+        if i["id"] == sid:
+            i["undone"] = True
+    _save_index(idx)
+    return True, f"Put back: {m['label']}"
+
+
+def a_snapshot_list(_):
+    return True, json.dumps(_index())
+
+
+# ------------------------------------------------------------------ repairs
+def wait_for(check, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(1.5)
+    return check()
+
+
+def a_restart_network(_):
+    ok, out = run(["systemctl", "restart", "NetworkManager"], timeout=60)
+    if not ok:
+        return False, out
+    if have("nmcli"):
+        run(["nmcli", "networking", "on"], timeout=20)
+    got = wait_for(lambda: default_route()[0] is not None, 25)
+    return True, "Network restarted and connected" if got else "Network restarted; no connection yet (pick a Wi-Fi network)"
+
+
+def a_wifi_on(_):
+    if have("rfkill"):
+        run(["rfkill", "unblock", "wifi"])
+    if have("nmcli"):
+        run(["nmcli", "radio", "wifi", "on"])
+    got = wait_for(lambda: default_route()[0] is not None, 20)
+    return True, "Wi-Fi is on" + ("" if got else "; pick your network from the network icon")
+
+
+def _resolved_usable():
+    return have("resolvectl") or os.path.exists("/lib/systemd/systemd-resolved") or os.path.exists("/usr/lib/systemd/systemd-resolved")
+
+
+def a_fix_dns(_):
+    snapshot("DNS repair", [RESOLV], [["systemctl", "try-restart", "systemd-resolved"]])
+    steps = []
+    if _resolved_usable():
+        run(["systemctl", "enable", "systemd-resolved"])
+        run(["systemctl", "restart", "systemd-resolved"], timeout=30)
+        wait_for(lambda: os.path.exists(STUB), 6)
+        if os.path.exists(STUB):
+            if os.path.lexists(RESOLV):
+                os.remove(RESOLV)
+            os.symlink("../run/systemd/resolve/stub-resolv.conf", RESOLV)
+            steps.append("restored the standard DNS setup")
+        run(["resolvectl", "flush-caches"])
+    else:
+        run(["systemctl", "restart", "NetworkManager"], timeout=60)
+        steps.append("asked NetworkManager to rewrite the DNS settings")
+    if wait_for(system_resolves, 12):
+        return True, "Fixed: websites open again (" + ", ".join(steps) + ")"
+    # last resort: router + public DNS, written to the file directly (undo puts the old one back)
+    dev, gw = default_route()
+    if os.path.lexists(RESOLV):
+        os.remove(RESOLV)
+    with open(RESOLV, "w") as f:
+        f.write("# Written by Pulse Laptop Fixer as an emergency DNS fix. Undo in Pulse > Fix it > Backups.\n"
+                + (f"nameserver {gw}\n" if gw else "") + "".join(f"nameserver {s}\n" for s in PUBLIC_DNS[:2]))
+    os.chmod(RESOLV, 0o644)
+    if wait_for(system_resolves, 8):
+        return True, "Fixed with emergency DNS (router + public servers). Undo is in Backups."
+    return False, "DNS still doesn't answer. The network may be blocking it; try another Wi-Fi or restart the router."
+
+
+def a_fix_vpn_dns(_):
+    undo = []
+    if have("tailscale"):
+        ok, out = run(["tailscale", "set", "--accept-dns=false"], timeout=30)
+        if ok:
+            undo.append(["tailscale", "set", "--accept-dns=true"])
+    snapshot("VPN DNS repair (Tailscale)", [RESOLV], undo)
+    ok, detail = a_fix_dns("")
+    return ok, detail.replace("Fixed", "Fixed (Tailscale no longer takes over DNS)", 1) if ok else detail
+
+
+def a_flush_dns(_):
+    ok, out = run(["resolvectl", "flush-caches"]) if have("resolvectl") else (False, "resolvectl missing")
+    return ok, "DNS memory cleared" if ok else out
+
+
+def a_sync_time(_):
+    snapshot("Clock sync turned on", [], [["timedatectl", "set-ntp", "false"]])
+    ok, out = run(["timedatectl", "set-ntp", "true"])
+    return ok, "The clock now syncs automatically" if ok else out
+
+
+def a_free_space(_):
+    before = shutil.disk_usage("/").free
+    run(["apt-get", "clean"])
+    run(["journalctl", "--vacuum-size=200M"])
+    if os.path.isdir("/var/lib/snapd") and have("snap"):  # old disabled snap versions only
+        rc, so = out_of(["snap", "list", "--all"])
+        for l in so.splitlines()[1:]:
+            f = l.split()
+            if len(f) >= 6 and "disabled" in f[-1]:
+                run(["snap", "remove", f[0], "--revision", f[2]], timeout=300)
+    freed = shutil.disk_usage("/").free - before
+    return True, f"Freed {max(freed, 0) / 1e9:.1f} GB (update downloads, old logs). Your files weren't touched."
+
+
+def a_repair_packages(_):
+    if out_of(["pgrep", "-x", "apt|apt-get|dpkg|unattended-upgr|aptd"])[1].strip():
+        return False, "Updates are still running. Wait for them to finish, then try again."
+    snapshot("Package repair", ["/var/lib/dpkg/status"])
+    ok1, o1 = run(["dpkg", "--configure", "-a", "--force-confold"], timeout=1800)
+    ok2, o2 = run(["apt-get", "-f", "install", "-y", "-o", "Dpkg::Options::=--force-confold"], timeout=1800)
+    return ok1 and ok2, "Updates finished and the package system is repaired" if ok1 and ok2 else (o2 or o1)
+
+
+def a_restart_unit(unit):
+    if not re.fullmatch(r"[A-Za-z0-9@._-]+\.service", unit or ""):
+        return False, "bad service name"
+    rc, so = out_of(["systemctl", "is-failed", unit])
+    if so.strip() != "failed":
+        return False, "That service isn't in a failed state"
+    run(["systemctl", "reset-failed", unit])
+    ok, out = run(["systemctl", "restart", unit], timeout=90)
+    return ok, f"{unit.removesuffix('.service')} restarted" if ok else out
+
+
+def a_bluetooth_on(_):
+    if have("rfkill"):
+        run(["rfkill", "unblock", "bluetooth"])
+    ok, out = run(["systemctl", "restart", "bluetooth"], timeout=60)
+    return ok, "Bluetooth restarted and switched on" if ok else out
+
+
+def a_restart_printing(_):
+    ok, out = run(["systemctl", "restart", "cups"], timeout=60)
+    if ok and have("cupsenable"):
+        rc, so = out_of(["lpstat", "-p"])
+        for l in so.splitlines():
+            if "disabled" in l and l.split()[1:2]:
+                run(["cupsenable", l.split()[1]])
+    return ok, "Printing restarted (paused printers resumed)" if ok else out
+
+
+def auto_fix(log=print):
+    """Repair the network on its own: one safe step at a time, checking again after each."""
+    done = []
+    for _ in range(4):
+        d = diagnose()
+        todo = [i for i in d["items"] if i["level"] == "bad" and i["fix"] in AUTO_FIXES]
+        if not todo:
+            break
+        step = todo[0]
+        log(f"Problem: {step['title']}. Doing: {step['fix_label']}…")
+        ok, msg = ACTIONS[step["fix"]]("")
+        log(("  ✓ " if ok else "  ✗ ") + msg)
+        done.append({"problem": step["title"], "action": step["fix"], "ok": ok, "detail": msg})
+        if not ok:
+            break
+    d = diagnose()
+    return d, done
+
+
+AUTO_FIXES = ("restart_network", "wifi_on", "fix_dns", "fix_vpn_dns")
+
+
+def a_auto_fix(_):
+    d, done = auto_fix(log=lambda *_: None)
+    if not done:
+        return d["level"] != "bad", "Nothing to fix automatically: " + d["verdict"]
+    return d["level"] != "bad" or not any(i["fix"] in AUTO_FIXES for i in d["items"] if i["level"] == "bad"), \
+        "; ".join(x["detail"] for x in done) + f". Now: {d['verdict']}"
+
+
+# ------------------------------------------------------------------ watchdog
+def _wlog(event, detail):
+    os.makedirs(os.path.dirname(WATCH_LOG), exist_ok=True)
+    lines = readf(WATCH_LOG).splitlines()[-499:]
+    lines.append(json.dumps({"ts": int(time.time()), "event": event, "detail": detail}))
+    with open(WATCH_LOG + ".tmp", "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(WATCH_LOG + ".tmp", 0o644)
+    os.replace(WATCH_LOG + ".tmp", WATCH_LOG)
+
+
+def a_watchdog(_):
+    """Runs every 2 minutes (timer). Repairs network/DNS when they break; max 3 repairs an hour."""
+    try:
+        with open(WATCH_STATE) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {"repairs": [], "was_ok": True}
+    now = time.time()
+    st["repairs"] = [t for t in st["repairs"] if now - t < 3600]
+    net, facts = diag_network()
+    bad = [i for i in net if i["level"] == "bad"]
+    fixable = [i for i in bad if i["fix"] in AUTO_FIXES]
+    if not bad:
+        if not st.get("was_ok", True):
+            _wlog("ok", "Internet is back")
+        st["was_ok"] = True
+    elif not fixable:
+        if st.get("was_ok", True):
+            _wlog("problem", bad[0]["title"] + " (not something this laptop can fix)")
+        st["was_ok"] = False
+    elif len(st["repairs"]) >= 3:
+        if not st.get("paused"):
+            _wlog("paused", "Tried 3 repairs this hour; waiting before trying again")
+        st["was_ok"], st["paused"] = False, True
+    else:
+        st["paused"] = False
+        st["repairs"].append(now)
+        step = fixable[0]
+        ok, msg = ACTIONS[step["fix"]]("")
+        _wlog("repaired" if ok else "failed", f"{step['title']} → {msg}")
+        st["was_ok"] = ok
+    st["last"] = {"ts": int(now), "ok": bool(st["was_ok"]), "title": "Internet works" if st["was_ok"] else bad[0]["title"]}
+    with open(WATCH_STATE, "w") as f:
+        json.dump(st, f)
+    os.chmod(WATCH_STATE, 0o644)
+    return True, "checked"
+
+
+def a_watchdog_set(arg):
+    if arg == "off":
+        run(["systemctl", "disable", "--now", "pulse-watchdog.timer", "pulse-watchdog-now.path"])
+        for f in (WATCH_SERVICE, WATCH_TIMER, WATCH_PATH):
+            if os.path.exists(f):
+                os.remove(f)
+        run(["systemctl", "daemon-reload"])
+        os.makedirs("/etc/pulse", exist_ok=True)
+        write("/etc/pulse/watchdog-off", "turned off in Pulse\n")  # reinstalling keeps it off
+        _wlog("off", "Watchdog turned off")
+        return True, "Watchdog turned off"
+    if os.path.exists("/etc/pulse/watchdog-off"):
+        os.remove("/etc/pulse/watchdog-off")
+    uid = int(os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or 0)
+    os.makedirs(REQ_DIR, exist_ok=True)
+    os.chown(REQ_DIR, uid, -1)  # your own Pulse (e.g. the phone page) may ask for a check; root decides what to do
+    os.chmod(REQ_DIR, 0o755)
+    write(WATCH_PATH, "[Unit]\nDescription=Pulse watchdog: run now when asked (phone page)\n\n"
+                      f"[Path]\nPathChanged={REQ_DIR}/fix-now\nUnit=pulse-watchdog.service\n\n[Install]\nWantedBy=paths.target\n")
+    write(WATCH_SERVICE, "[Unit]\nDescription=Pulse watchdog: repair internet/DNS if it breaks\nAfter=network.target\n\n"
+                         "[Service]\nType=oneshot\nNice=10\nExecStart=/usr/local/libexec/pulse-helper watchdog\n")
+    write(WATCH_TIMER, "[Unit]\nDescription=Pulse watchdog every 2 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n"
+                       "AccuracySec=30s\n\n[Install]\nWantedBy=timers.target\n")
+    run(["systemctl", "daemon-reload"])
+    ok, out = run(["systemctl", "enable", "--now", "pulse-watchdog.timer"])
+    run(["systemctl", "enable", "--now", "pulse-watchdog-now.path"])
+    if ok:
+        _wlog("on", "Watchdog turned on")
+    return ok, "Watchdog is on: it checks every 2 minutes and repairs internet/DNS by itself" if ok else out
+
+
+# ------------------------------------------------------------------ peer rescue access
+LAN_NETS = ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "100.64.0.0/10")
+
+
+def a_rescue_access(arg):
+    if arg == "off":
+        if have("tailscale"):
+            run(["tailscale", "set", "--ssh=false"], timeout=30)
+        if os.path.exists(RESCUE_MARK):
+            mode = readf(RESCUE_MARK).strip()
+            os.remove(RESCUE_MARK)
+            if mode == "openssh":
+                run(["systemctl", "disable", "--now", "ssh"])
+        return True, "Rescue access turned off"
+    os.makedirs("/etc/pulse", exist_ok=True)
+    ts = tailscale_state()
+    if ts and ts["state"] == "Running":
+        ok, out = run(["tailscale", "set", "--ssh"], timeout=30)
+        if ok:
+            write(RESCUE_MARK, "tailscale\n")
+            return True, "Rescue is on via Tailscale SSH: only your own Tailscale devices can connect, no open ports"
+    ok, out = run(["apt-get", "install", "-y", "--no-install-recommends", "openssh-server"], timeout=900)
+    if not ok:
+        return False, out
+    if os.path.exists("/usr/sbin/ufw"):  # home network and Tailscale only
+        for net in LAN_NETS:
+            run(["ufw", "allow", "from", net, "to", "any", "port", "22", "proto", "tcp", "comment", "Pulse rescue"])
+    run(["systemctl", "enable", "--now", "ssh"])
+    write(RESCUE_MARK, "openssh\n")
+    return True, "Rescue is on: your other laptops can connect from the home network or Tailscale"
+
+
+# ------------------------------------------------------------------ plain-text mode (terminal / rescue over SSH)
+def text_report(d):
+    sym = {"ok": "  ✓", "info": "  i", "warn": "  !", "bad": "  ✗"}
+    lines = [f"Pulse Laptop Fixer on {d['host']}", "", f"  {d['verdict']}", ""]
+    for i in d["items"]:
+        lines.append(f"{sym[i['level']]} {i['area']}: {i['title']}")
+        if i["level"] != "ok" and i["detail"]:
+            lines.append(f"      {i['detail']}")
+        if i["level"] != "ok" and i["fix"]:
+            lines.append(f"      → can fix: {i['fix_label']}")
+    return "\n".join(lines)
+
+
+def text_main(args):
+    what = (args or ["fix"])[0]
+    if what == "check":
+        print(text_report(diagnose()))
+        return
+    if not IS_ROOT:
+        print("Run it with sudo to fix things:  sudo pulse-rescue")
+        print(text_report(diagnose()))
+        return
+    print("Checking…\n")
+    d, done = auto_fix(log=print)
+    print()
+    print(text_report(d))
+    others = [i for i in d["items"] if i["level"] in ("bad", "warn") and i["fix"] and i["fix"] not in AUTO_FIXES]
+    for i in others:
+        try:
+            a = input(f"\nFix '{i['title']}' ({i['fix_label']})? [y/N] ").strip().lower()
+        except EOFError:
+            a = ""
+        if a == "y":
+            name, _, arg = i["fix"].partition(":")
+            ok, msg = ACTIONS[name](arg)
+            print(("  ✓ " if ok else "  ✗ ") + msg)
+    print("\nEvery change was backed up. To undo, open Pulse > Fix it > Backups.")
+
 
 ACTIONS = {
     "battery_limit": a_battery_limit,
@@ -298,12 +1056,44 @@ ACTIONS = {
     "tlp_mode": a_tlp_mode,
     "tlp_report": a_tlp_report,
     "install_tlp": lambda _: run(["apt-get", "install", "-y", "tlp", "tlp-rdw"]),
+    # Laptop Fixer
+    "diagnose": a_diagnose,
+    "snapshot_list": a_snapshot_list,
+    "undo": a_undo,
+    "restart_network": a_restart_network,
+    "wifi_on": a_wifi_on,
+    "fix_dns": a_fix_dns,
+    "fix_vpn_dns": a_fix_vpn_dns,
+    "flush_dns": a_flush_dns,
+    "sync_time": a_sync_time,
+    "free_space": a_free_space,
+    "repair_packages": a_repair_packages,
+    "restart_unit": a_restart_unit,
+    "bluetooth_on": a_bluetooth_on,
+    "restart_printing": a_restart_printing,
+    "auto_fix": a_auto_fix,
+    "open_login": lambda _: (True, "Open any web page, e.g. http://neverssl.com, in the browser to get the Wi-Fi login page"),
+    "watchdog": a_watchdog,
+    "watchdog_set": a_watchdog_set,
+    "rescue_access": a_rescue_access,
+    "install_ai_tools": lambda _: run(["apt-get", "install", "-y", "--no-install-recommends", "python3-venv", "python3-pip"], timeout=900),
 }
+NO_ROOT_NEEDED = {"diagnose", "snapshot_list"}
 
 
 def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--text"]:  # pulse-rescue: readable output for a terminal or an SSH session
+        return text_main(args[1:])
+    if args[:1] == ["--json"]:  # one action, its raw JSON (used for diagnosis without a password)
+        name = args[1] if len(args) > 1 else ""
+        if name not in NO_ROOT_NEEDED and not IS_ROOT:
+            print(json.dumps({"error": "needs admin rights"}))
+            return
+        print(ACTIONS[name]("")[1] if name in ACTIONS else json.dumps({"error": "unknown action"}))
+        return
     results = []
-    for item in sys.argv[1:]:
+    for item in args:
         name, _, arg = item.partition(":")
         fn = ACTIONS.get(name)
         if not fn:
