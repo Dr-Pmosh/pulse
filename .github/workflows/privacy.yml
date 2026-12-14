@@ -1,0 +1,26 @@
+# Blocks personal emails and secrets from entering this public repository.
+name: Privacy check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Commit emails must be GitHub noreply addresses
+        run: |
+          bad=$(git log --all --format='%h %ae%n%h %ce' | grep -vE ' ([^@]+@users\.noreply\.github\.com|noreply@github\.com|noreply@anthropic\.com|[0-9]+\+github-actions\[bot\]@users\.noreply\.github\.com|github-actions\[bot\]@users\.noreply\.github\.com)$' || true)
+          if [ -n "$bad" ]; then echo "::error::Commits with a personal email address:"; echo "$bad" | cut -d' ' -f1 | sort -u; exit 1; fi
+      - name: No secrets in any file or commit
+        run: |
+          pat='sk-ant-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.'
+          if git log --all -p | grep -nE "$pat"; then echo "::error::Something that looks like a secret was found"; exit 1; fi
+      - name: No private files
+        run: |
+          if git ls-files | grep -iE '(^|/)(\.env|.*\.pem|.*\.key|id_rsa|id_ed25519|secrets?\.json|settings\.json|pulse\.db)$'; then
+            echo "::error::A private file is in the repository"; exit 1; fi
