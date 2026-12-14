@@ -29,6 +29,13 @@
   </aside>
 
   <main>
+    <div id="upd-banner" class="upd-banner" role="status" hidden>
+      <div class="upd-b-text"><strong id="upd-b-title">A new version of Pulse is ready</strong>
+        <span class="muted small" id="upd-b-sub"></span></div>
+      <button class="link small" id="upd-b-notes" hidden>What's new</button>
+      <button class="btn primary small" id="upd-b-go">Update now <span class="tag">password</span></button>
+      <button class="link small" id="upd-b-later">Later</button>
+    </div>
     <!-- HOME -->
     <section id="v-home" class="view on">
       <header class="hero">
@@ -435,8 +442,12 @@
       </div>
       <div class="card form">
         <h2>Updates</h2>
-        <div class="row"><span id="upd-text">Pulse</span><button class="btn small" id="upd-btn" hidden>Install update</button></div>
-        <p class="muted small">To update: download the new <code>pulse-x.y.run</code> file to Downloads, then press Install update.</p>
+        <div class="row"><span id="upd-text">Pulse</span><span>
+          <button class="btn small" id="upd-check">Check now</button>
+          <button class="btn small primary" id="upd-btn" hidden>Install update</button></span></div>
+        <label class="row"><span>Check for new versions by itself</span><input type="checkbox" data-set="update_check"></label>
+        <p class="muted small">Pulse looks at its GitHub page (github.com/Dr-Pmosh/pulse) every 6 hours and shows a banner when there's a new version.
+          It sends nothing about this laptop. Without internet, a <code>pulse-x.y.run</code> file in Downloads works too.</p>
       </div>
       <div class="card form">
         <h2>Data</h2>

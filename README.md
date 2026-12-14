@@ -45,7 +45,16 @@ Download `pulse-x.y.run` to Downloads and run:
 
     bash ~/Downloads/pulse-x.y.run
 
-(Later updates: Settings → Updates → Install update. From source: `bash install.sh`; build the .run with `./make-run.sh`.)
+**Updates are automatic** (from 1.11): Pulse checks this repository's Releases every 6 hours and shows a banner,
+"Pulse x.y is ready → Update now". It downloads the new `.run`, checks its SHA-256 fingerprint, runs it in a terminal
+(password once) and reopens Pulse. Only github.com is contacted; nothing about the laptop is sent. Off switch and
+"Check now" in Settings → Updates. Offline, a newer `pulse-x.y.run` in Downloads is picked up too.
+
+From source: `bash install.sh`; build the .run with `./make-run.sh`.
+
+## Releasing a new version
+Change `VERSION` in `pulse/__init__.py` and merge to `main`. The **Release** GitHub Action runs the tests, builds
+`pulse-<version>.run` and publishes it as a GitHub release; every installed Pulse then shows the update banner.
 
 It asks for your password once. Then open **Pulse** from the menu or the desktop icon.
 

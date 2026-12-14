@@ -23,6 +23,8 @@ DEFAULTS = {
     "fix_history_server": True,
     "fix_alerts_phone": True,
     "alert_service": "notify.notify",
+    "update_check": True,
+    "update_skip": "",
 }
 
 SCHEMA = """

@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION, ai, appnet, checks, fixer, homeserver, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
+from . import VERSION, updater, ai, appnet, checks, fixer, homeserver, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
@@ -187,14 +187,32 @@ def extra_jobs():
     return out
 
 
-def find_update():
-    best = None
-    for f in glob.glob(os.path.expanduser("~/Downloads/pulse-*.run")):
-        m = re.search(r"pulse-(\d+(?:\.\d+)*)\.run$", f)
-        if m and tuple(map(int, m.group(1).split("."))) > tuple(map(int, VERSION.split("."))):
-            if not best or tuple(map(int, m.group(1).split("."))) > best[0]:
-                best = (tuple(map(int, m.group(1).split("."))), f, m.group(1))
-    return {"version": VERSION, "update": {"file": os.path.basename(best[1]), "version": best[2]} if best else None}
+def find_update(force=False):
+    return updater.status(store.load_settings(), force)
+
+
+def install_update():
+    """Get the newer Pulse (from GitHub, or the file already in Downloads) and run it in a terminal."""
+    u = find_update()["update"]
+    if not u:
+        return {"ok": False, "detail": "Pulse is already up to date"}
+    if u["source"] == "github":
+        try:
+            f = updater.download(u)
+        except Exception as e:
+            return {"ok": False, "detail": f"Couldn't download Pulse {u['version']}: {e}"}
+    else:
+        f = os.path.join(updater.DL_DIR, u["file"])
+    app = os.path.expanduser("~/.local/share/pulse-app/bin/pulse")
+    cmd = (f"echo 'Updating Pulse to {u['version']}. It asks for your password once.'; echo; "
+           f"if bash {json.dumps(f)}; then echo; echo 'Pulse {u['version']} is installed. Reopening Pulse...'; "
+           f"kill {os.getpid()} 2>/dev/null; sleep 1; setsid -f {json.dumps(app)} >/dev/null 2>&1; sleep 2; "
+           f"else echo; echo 'The update did not finish. Pulse still works; try again later.'; read -p 'Press Enter to close.'; fi")
+    try:
+        subprocess.Popen(["x-terminal-emulator", "-e", "bash", "-c", cmd], start_new_session=True)
+    except OSError:
+        return {"ok": False, "detail": f"Couldn't open a terminal. Run: bash {f}"}
+    return {"ok": True, "detail": "The installer opened in a terminal. Type your password there."}
 
 
 def safe_local_url(url):
@@ -584,13 +602,11 @@ class Handler(BaseHTTPRequestHandler):
                 subprocess.Popen(["xdg-open", url], start_new_session=True)
                 return self._send(200, {"ok": True})
             if self.path == "/api/update":
-                u = find_update()["update"]
-                if not u:
-                    return self._send(200, {"ok": False, "detail": "No newer Pulse file in Downloads"})
-                f = os.path.join(os.path.expanduser("~/Downloads"), u["file"])
-                cmd = f"bash {json.dumps(f)}; echo; read -p 'Done. Press Enter to close.'"
-                subprocess.Popen(["x-terminal-emulator", "-e", "bash", "-c", cmd], start_new_session=True)
-                return self._send(200, {"ok": True, "detail": "Installer opened in a terminal"})
+                res = install_update()
+                store.log_action(con, "update", res["ok"], res["detail"])
+                return self._send(200, res)
+            if self.path == "/api/update/check":
+                return self._send(200, find_update(force=True))
             if self.path == "/api/server/connect":
                 res = homeserver.connect(str(body.get("token", "")))
                 store.log_action(con, "server_connect", res["ok"], res["detail"])

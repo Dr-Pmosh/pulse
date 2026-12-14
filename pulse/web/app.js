@@ -1610,12 +1610,44 @@ $("#fx-copy").addEventListener("click", async () => {
 });
 
 /* ---------- updates ---------- */
-async function loadUpdate() {
-  let d; try { d = await api("/api/update"); } catch (e) { return; }
-  $("#upd-text").textContent = d.update ? `Pulse ${d.version} · version ${d.update.version} is ready in Downloads` : `Pulse ${d.version} · up to date`;
-  $("#upd-btn").hidden = !d.update;
+const upd = { d: null };
+function updSkipped(v) { try { return localStorage.getItem("pulse.updLater") === v + "@" + new Date().toDateString(); } catch (e) { return false; } }
+function showUpdate(d) {
+  upd.d = d;
+  const u = d.update;
+  $("#upd-text").textContent = u ? `Pulse ${d.version} · version ${u.version} is ready` + (u.source === "downloads" ? " in Downloads" : "")
+    : `Pulse ${d.version} · up to date` + (d.error && d.auto ? " (couldn't reach GitHub)" : d.checked ? ` · checked ${ago(d.checked)}` : "");
+  $("#upd-btn").hidden = !u;
+  const b = $("#upd-banner");
+  b.hidden = !u || updSkipped(u.version);
+  if (u) {
+    $("#upd-b-title").textContent = `Pulse ${u.version} is ready`;
+    $("#upd-b-sub").textContent = `You have ${d.version}. Updating takes about a minute and keeps all your history and settings.`;
+    $("#upd-b-notes").hidden = !u.notes;
+  }
 }
-$("#upd-btn").addEventListener("click", async () => { const r = await api("/api/update", {}); toast(r.detail, 8000); });
+async function loadUpdate() {
+  try { showUpdate(await api("/api/update")); } catch (e) {}
+}
+async function installUpdate(btn) {
+  btn.disabled = true;
+  toast("Getting the new version…", 8000);
+  try { const r = await api("/api/update", {}); toast(r.detail, 10000); } catch (e) { toast(e.message); }
+  btn.disabled = false;
+}
+$("#upd-btn").addEventListener("click", (e) => installUpdate(e.currentTarget));
+$("#upd-b-go").addEventListener("click", (e) => installUpdate(e.currentTarget));
+$("#upd-b-later").addEventListener("click", () => {
+  try { localStorage.setItem("pulse.updLater", upd.d.update.version + "@" + new Date().toDateString()); } catch (e) {}
+  $("#upd-banner").hidden = true;
+});
+$("#upd-b-notes").addEventListener("click", () => toast(upd.d.update.notes, 15000));
+$("#upd-check").addEventListener("click", async (e) => {
+  e.currentTarget.disabled = true;
+  try { const d = await api("/api/update/check", {}); showUpdate(d); toast(d.update ? `Pulse ${d.update.version} is available` : d.error ? "Couldn't reach GitHub" : "Pulse is up to date"); }
+  catch (err) { toast(err.message); }
+  e.currentTarget.disabled = false;
+});
 
 /* ---------- start ---------- */
 let resizeT;
@@ -1632,4 +1664,6 @@ addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout((
   else go($("#v-" + v) ? v : "home");
   setInterval(() => { if (document.visibilityState === "visible" && state.view === "home") loadSummary(); }, 60000);
   refreshJobs();
+  loadUpdate();
+  setInterval(loadUpdate, 3 * 3600 * 1000);
 })();
