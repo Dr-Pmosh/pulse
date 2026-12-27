@@ -84,7 +84,7 @@ function go(view) {
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   try { localStorage.setItem("pulse.view", view); } catch (e) {}
   ({ home: renderHome, usage: loadUsage, live: loadLive, cleanup: loadDupes, checks: renderChecks, network: loadNetwork, server: loadServer,
-     toolbox: loadToolbox, laptop: loadLaptop, settings: renderSettings })[view]();
+     toolbox: loadToolbox, projector: loadProjector, laptop: loadLaptop, settings: renderSettings })[view]();
   window.scrollTo(0, 0);
 }
 $$("#nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
@@ -630,10 +630,74 @@ async function loadApps(start, end, seq) {
 const dupe = { sel: new Set(), timer: null, data: null };
 const home = (p) => p.replace(/^\/(home\/[^/]+|root)(?=\/)/, "~");
 const fname = (p) => p.slice(p.lastIndexOf("/") + 1);
+/* suggested junk */
+const junkSel = new Set(); const junkOpen = new Set();
+let junkData = null;
+async function loadJunk() { try { renderJunk(await api("/api/junk")); } catch (e) {} }
+function renderJunk(d) {
+  junkData = d;
+  const all = new Map(d.cats.flatMap((c) => c.items.map((i) => [i.path, i])));
+  [...junkSel].forEach((p) => { if (!all.has(p)) junkSel.delete(p); });
+  $("#junk-s-bar").hidden = !d.scanned;
+  if (!d.scanned) { $("#junk-s-list").replaceChildren(); return; }
+  if (!d.cats.length) { $("#junk-s-list").replaceChildren(el("p", { class: "muted", text: "Nothing that looks like junk. Nice and tidy." })); updateJunk(); return; }
+  $("#junk-s-list").replaceChildren(...d.cats.map((c) => {
+    const box = el("details", { class: "jcat" + (c.safe ? " safe" : "") });
+    box.open = junkOpen.has(c.id);
+    box.addEventListener("toggle", () => (box.open ? junkOpen.add(c.id) : junkOpen.delete(c.id)));
+    const all = el("input", { type: "checkbox", "aria-label": "Tick all in " + c.title });
+    const sync = () => { const n = c.items.filter((i) => junkSel.has(i.path)).length; all.checked = n === c.items.length; all.indeterminate = n > 0 && n < c.items.length; };
+    all.addEventListener("click", (e) => e.stopPropagation());
+    all.addEventListener("change", () => { c.items.forEach((i) => (all.checked ? junkSel.add(i.path) : junkSel.delete(i.path))); renderJunk(junkData); });
+    sync();
+    box.append(el("summary", {}, all, el("span", { class: "jt" }, el("b", { text: c.title }), el("span", { class: "muted small", text: c.about })),
+      c.safe ? el("span", { class: "tag ok", text: "Very likely junk" }) : el("span", { class: "tag", text: "Check first" }),
+      el("span", { class: "n", text: `${c.items.length} · ${fmtBytes(c.size)}` })));
+    box.append(...c.items.slice(0, 300).map((i) => {
+      const cb = el("input", { type: "checkbox", "aria-label": "Select " + i.path }); cb.checked = junkSel.has(i.path);
+      cb.addEventListener("change", () => { cb.checked ? junkSel.add(i.path) : junkSel.delete(i.path); sync(); updateJunk(); });
+      return el("label", { class: "drow jrow" }, cb, el("span", { class: "path", text: home(i.path), title: i.path }),
+        el("span", { class: "muted small", text: i.why || ("last used " + fmtTime(i.used, "month", true)) }),
+        el("span", { class: "n", text: fmtBytes(i.size) }), reveal(i.path));
+    }));
+    return box;
+  }));
+  updateJunk();
+}
+function updateJunk() {
+  const d = junkData; if (!d) return;
+  const sizes = new Map(d.cats.flatMap((c) => c.items.map((i) => [i.path, i.size])));
+  const n = junkSel.size, sz = [...junkSel].reduce((a, p) => a + (sizes.get(p) || 0), 0);
+  $("#junk-s-sum").textContent = `Found ${d.cats.reduce((a, c) => a + c.items.length, 0)} files · ${fmtBytes(d.total)}` + (n ? ` · ticked ${n}` : "");
+  const b = $("#junk-s-trash"); b.disabled = !n; b.textContent = n ? `Move ${n} to Trash (frees ${fmtBytes(sz)})` : "Move to Trash";
+}
+$("#junk-s-scan").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Looking…";
+  const j = await api("/api/junk/scan", {}); refreshJobs(300);
+  const done = await waitJob(j.id, (x) => x.detail && (btn.textContent = x.detail.slice(0, 32)));
+  btn.disabled = false; btn.textContent = "Look again";
+  if (done && done.result) renderJunk(done.result); else toast(done && done.error ? done.error : "Stopped");
+});
+$("#junk-s-safe").addEventListener("click", () => { junkData.cats.filter((c) => c.safe).forEach((c) => { c.items.forEach((i) => junkSel.add(i.path)); junkOpen.add(c.id); }); renderJunk(junkData); });
+$("#junk-s-none").addEventListener("click", () => { junkSel.clear(); renderJunk(junkData); });
+$("#junk-s-trash").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; btn.disabled = true;
+  let r; try { r = await api("/api/junk/trash", { paths: [...junkSel] }); } catch (err) { toast(err.message); btn.disabled = false; return; }
+  toast(`${r.trashed} files moved to Trash · ${fmtBytes(r.freed)} freed` + (r.failed ? ` · ${r.failed} couldn't be moved` : "") + ". You can restore them from the Trash.", 7000);
+  renderJunk(r.status);
+});
+
 async function loadDupes() {
-  loadCaches();
+  loadCaches(); addDriveRoots(); loadJunk();
   let d; try { d = await api("/api/dupes"); } catch (e) { toast(e.message); return; }
   renderDupes(d);
+}
+async function addDriveRoots() {
+  let ds = []; try { ds = await api("/api/drives"); } catch (e) { return; }
+  const sel = $("#dupe-root");
+  sel.querySelectorAll("option[data-drive]").forEach((o) => { if (!ds.some((x) => x.path === o.value)) o.remove(); });
+  for (const x of ds) if (![...sel.options].some((o) => o.value === x.path))
+    sel.append(el("option", { value: x.path, "data-drive": "1", text: `Drive: ${x.name} (${fmtBytes(x.total)})` }));
 }
 function renderDupes(d) {
   const running = !!d.running;
@@ -701,10 +765,11 @@ function renderDupes(d) {
   $("#big-list").replaceChildren(...big.map((f) => {
     const cb = el("input", { type: "checkbox", "aria-label": "Select " + f.path });
     cb.checked = dupe.sel.has(f.path);
+    if (f.app) { cb.disabled = true; cb.title = f.app; }
     cb.addEventListener("change", () => { cb.checked ? dupe.sel.add(f.path) : dupe.sel.delete(f.path); updateTrash(); });
-    return el("label", { class: "brow" }, cb,
+    return el("label", { class: "brow" + (f.app ? " app" : "") }, cb,
       el("span", { class: "bpath" }, el("span", { class: "path", text: home(f.path), title: f.path }),
-        el("span", { class: "muted small", text: `${f.kind} · last used ${fmtTime(f.used, "month", true)}` })),
+        el("span", { class: "muted small", text: f.app ? f.app : `${f.kind} · last used ${fmtTime(f.used, "month", true)}` })),
       el("span", { class: "rel", title: `${Math.round(f.rel * 100)}% of your biggest file` },
         el("span", { class: "relbar " + f.tier, style: `width:${Math.max(3, f.rel * 100)}%` })),
       el("span", { class: "tag tier-" + f.tier, text: f.tier_name }),
@@ -1238,3 +1303,181 @@ addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout((
   setInterval(() => { if (document.visibilityState === "visible" && state.view === "home") loadSummary(); }, 60000);
   refreshJobs();
 })();
+
+/* ------------------------------------------------------------------ projector */
+const pj = { data: null, appsLoaded: false };
+async function pjCall(path, body, quiet) {
+  try { const r = await api("/api/projector/" + path, body || {}); if (!quiet && r && r.detail) toast(r.detail, r.ok === false ? 6000 : 3500); return r; }
+  catch (e) { toast(e.message, 6000); return null; }
+}
+async function loadProjector() {
+  $("#pj-state").textContent = "Checking…";
+  let d; try { d = await api("/api/projector"); } catch (e) { toast(e.message); return; }
+  pj.data = d;
+  const inst = [];
+  if (!d.adb) {
+    const b = el("button", { class: "btn primary" }, "Install tools ", el("span", { class: "tag", text: "password" }));
+    b.addEventListener("click", async () => { await runFix(["install_phone_tools"], b); loadProjector(); });
+    inst.push(el("div", { class: "card banner" }, el("div", {}, el("b", { text: "One-time setup" }),
+      el("p", { class: "muted small", text: "Installs the open-source Android tools (adb, scrcpy) used to talk to the projector. About 20 MB." })), b));
+  }
+  $("#pj-install").replaceChildren(...inst);
+  if (!$("#pj-host").value) $("#pj-host").value = d.host || "";
+  const ok = d.state === "device";
+  $("#pj-state").textContent = !d.host ? "Not set up yet" : ok ? "Connected" : d.state === "unauthorized" ? "Waiting: choose Always allow on the projector" : "Not answering (is it on?)";
+  $("#pj-state").className = "small " + (ok ? "good" : "muted");
+  $("#pj-steps").hidden = ok;
+  $("#pj-main").hidden = !ok;
+  if (ok) {
+    $("#pj-name").textContent = [d.maker, d.model].filter(Boolean).join(" ") || "Projector";
+    const rows = [["Status", d.awake === false ? "Asleep" : "On"], ["Showing", d.app ? prettyPkg(d.app) : "—"], ["Picture", d.screen || "—"],
+      ["Android", d.android || "—"], ["Free space", d.storage_free != null ? `${fmtBytes(d.storage_free)} of ${fmtBytes(d.storage_total)}` : "—"],
+      ["Temperature", d.temp != null ? d.temp + " °C" : "—"], ["On for", d.uptime ? fmtDur(d.uptime) : "—"], ["Address", d.host]];
+    $("#pj-info").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+    $("#pj-mirror").hidden = !d.scrcpy;
+    if (!pj.appsLoaded) loadPjApps();
+  }
+  const h = d.hdmi || {};
+  $("#pj-hdmi-state").textContent = h.on ? "Projector mode is on" : h.external && h.external.length ? "Cable connected: " + h.external.join(", ") : "No cable connected";
+  $("#pj-normal").hidden = !h.on;
+  $$("#pj-hdmi [data-lay]").forEach((b) => b.classList.toggle("on", h.on && h.layout === b.dataset.lay));
+  $("#pj-cast").replaceChildren(d.cast
+    ? el("button", { class: "btn primary", text: "Show my screen on the projector", onclick: () => pjCall("cast") })
+    : el("button", { class: "btn", text: "Install wireless display", onclick: async (e) => { await runFix(["install_cast"], e.currentTarget); loadProjector(); } }));
+}
+function fmtDur(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; }
+function prettyPkg(p) { const a = (pj.apps || []).find((x) => x.id === p); return a ? a.name : p.split(".").slice(-1)[0].replace(/^\w/, (c) => c.toUpperCase()); }
+async function loadPjApps() {
+  pj.appsLoaded = true;
+  let list; try { list = await api("/api/projector/apps"); } catch (e) { pj.appsLoaded = false; return; }
+  pj.apps = list;
+  $("#pj-appcount").textContent = list.length + " installed";
+  $("#pj-apps").replaceChildren(...list.map((a) => el("button", { class: "app-tile", title: a.id, text: a.name, onclick: () => pjCall("launch", { app: a.id }) })));
+}
+$("#pj-refresh").addEventListener("click", () => { pj.appsLoaded = false; loadProjector(); });
+$("#pj-connect").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  await pjCall("host", { host: $("#pj-host").value.trim() }); b.disabled = false; pj.appsLoaded = false; loadProjector();
+});
+$("#pj-find").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "Looking…";
+  const r = await pjCall("find", {}, true); b.disabled = false; b.textContent = "Find it";
+  if (!r) return;
+  $("#pj-found").replaceChildren(r.length
+    ? el("div", { class: "pj-btns" }, el("span", { class: "muted small", text: "Found:" }), ...r.map((x) => el("button", { class: "btn small", text: x.ip + (x.name ? " · " + x.name : ""),
+      onclick: () => { $("#pj-host").value = x.ip; $("#pj-connect").click(); } })))
+    : el("p", { class: "muted small", text: "Nothing found. Check that network debugging is on, or run a scan in the Network tab first and try again." }));
+});
+$$("#v-projector .rb").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.k === "power" && !confirm("Send the power button? On some projectors software standby leaves the speaker silent until a restart. Using the projector's own remote is safer.")) return;
+  pjCall("key", { key: b.dataset.k }, true);
+}));
+addEventListener("keydown", (e) => {
+  if (state.view !== "projector" || $("#pj-main").hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const k = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", Backspace: "back", Escape: "back", " ": "play" }[e.key];
+  if (k) { e.preventDefault(); pjCall("key", { key: k }, true); }
+});
+$("#pj-send-text").addEventListener("click", () => { const t = $("#pj-text").value; if (t) pjCall("text", { text: t }, true).then(() => ($("#pj-text").value = "")); });
+$("#pj-text").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#pj-send-text").click(); });
+$("#pj-open").addEventListener("click", () => pjCall("link", { url: $("#pj-link").value.trim() }));
+$("#pj-link").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#pj-open").click(); });
+$("#pj-mirror").addEventListener("click", () => pjCall("mirror"));
+$$("#v-projector [data-pw]").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.pw === "reboot" && !confirm("Restart the projector?")) return;
+  pjCall("power", { what: b.dataset.pw }).then(() => setTimeout(loadProjector, 1500));
+}));
+$("#pj-shot").addEventListener("click", async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  try {
+    const r = await fetch("/api/projector/screen", { headers: { "X-Pulse-Token": TOKEN } });
+    if (!r.ok) throw new Error("Couldn't get a picture");
+    const img = $("#pj-screen"); if (img.src) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(await r.blob()); img.hidden = false; b.textContent = "Refresh picture";
+  } catch (err) { toast(err.message); }
+  b.disabled = false;
+});
+$("#pj-pick").addEventListener("click", () => $("#pj-file").click());
+$("#pj-file").addEventListener("change", () => {
+  const f = $("#pj-file").files[0]; if (!f) return;
+  const bar = $("#pj-upbar"), b = $("#pj-pick"); bar.hidden = false; b.disabled = true; b.textContent = "Sending " + f.name.slice(0, 30) + "…";
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/projector/send");
+  x.setRequestHeader("X-Pulse-Token", TOKEN); x.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+  x.setRequestHeader("X-Play", $("#pj-play").checked ? "1" : "0");
+  x.upload.onprogress = (e) => { if (e.lengthComputable) bar.firstChild.style.width = (e.loaded / e.total * 100) + "%"; };
+  x.onloadend = () => {
+    bar.hidden = true; bar.firstChild.style.width = "0"; b.disabled = false; b.textContent = "Choose file…"; $("#pj-file").value = "";
+    let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+    toast(r.detail || r.error || "Sending failed", 6000);
+  };
+  x.send(f); refreshJobs(500);
+});
+$$("#pj-hdmi [data-lay]").forEach((b) => b.addEventListener("click", async () => { await pjCall("hdmi", { on: true, layout: b.dataset.lay }); loadProjector(); }));
+$("#pj-normal").addEventListener("click", async () => { await pjCall("hdmi", { on: false }); loadProjector(); });
+
+/* projector: background music */
+let pjTab = "control";
+$$("[data-pjtab]").forEach((b) => b.addEventListener("click", () => {
+  pjTab = b.dataset.pjtab;
+  $$("[data-pjtab]").forEach((x) => x.classList.toggle("on", x === b));
+  $("#pj-control").hidden = pjTab !== "control"; $("#pj-music").hidden = pjTab !== "music";
+  if (pjTab === "music") loadPjMusic();
+}));
+async function loadPjMusic() {
+  let d; try { d = await api("/api/projector/music"); } catch (e) { toast(e.message); return; }
+  $("#pjm-count").textContent = d.songs.length ? `${d.songs.length} songs · ${fmtBytes(d.songs.reduce((a, x) => a + x.size, 0))}` : "";
+  const m = d.menu;
+  $("#pjm-menu").hidden = !m;
+  if (m) {
+    $("#pjm-menu-ver").textContent = "Wii Menu Music " + m.version;
+    $("#pjm-menu-info").replaceChildren(...[["Song", m.song ? m.song : "Original"], ["Size", m.size != null ? fmtBytes(m.size) : "missing"],
+      ["Sound", m.muted ? "Silenced" : "On"]].flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+    const tog = el("button", { class: "btn" + (m.muted ? " primary" : ""), text: m.muted ? "Turn it back on" : "Silence it" });
+    tog.addEventListener("click", async () => { tog.disabled = true; await pjCall("app_sound", { app: m.id, on: m.muted }); loadPjMusic(); });
+    const btns = [tog];
+    if (m.backup && m.song) btns.push(el("button", { class: "btn", text: "Back to the original song", onclick: async (e) => { e.currentTarget.disabled = true; await pjCall("menu_restore"); loadPjMusic(); } }));
+    btns.push(el("button", { class: "btn", text: "Restart projector", onclick: () => { if (confirm("Restart the projector?")) pjCall("power", { what: "reboot" }); } }));
+    $("#pjm-menu-btns").replaceChildren(...btns);
+  }
+  $("#pjm-songs").replaceChildren(...(d.songs.length ? d.songs.map((x) => el("div", { class: "drow pjm-song" + (m ? " withuse" : "") },
+    el("span", { class: "path", text: (m && m.song === x.name ? "★ " : "♪ ") + x.name }), el("span", { class: "n muted small", text: fmtBytes(x.size) }),
+    ...(m ? [el("button", { class: "link small", text: m.song === x.name ? "Home-screen music" : "Use as home-screen music", disabled: m.song === x.name,
+      onclick: async (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = "Setting…"; await pjCall("menu_use", { name: x.name }); loadPjMusic(); } })] : []),
+    el("button", { class: "link small", text: "Remove", onclick: async () => { await pjCall("music_delete", { name: x.name }, true); loadPjMusic(); } })))
+    : [el("p", { class: "muted small", text: "No songs yet. Press Add songs…" })]));
+  $("#pjm-play").disabled = $("#pjm-play-order").disabled = !d.songs.length;
+  const v = d.volume, r = $("#pjm-vol");
+  r.parentElement.hidden = !v;
+  if (v) { r.max = v.max; r.value = v.now; $("#pjm-volv").textContent = `${v.now} / ${v.max}`; }
+  $("#pjm-sources").replaceChildren(...(d.sources.length ? d.sources.map((x) => {
+    const b = el("button", { class: "btn small" + (x.muted ? " primary" : ""), text: x.muted ? "Turn its sound back on" : "Silence it" });
+    b.addEventListener("click", async () => { b.disabled = true; await pjCall("app_sound", { app: x.id, on: x.muted }); loadPjMusic(); });
+    return el("div", { class: "drow pjm-src" }, el("span", {}, el("b", { text: x.home ? "Home screen" : x.name }),
+      el("span", { class: "muted small", text: " " + (x.muted ? "· silenced" : x.playing ? "· playing sound now" : "· quiet right now") })), b);
+  }) : [el("p", { class: "muted small", text: "Nothing is playing sound right now." })]));
+  $("#pjm-vlc").textContent = d.vlc ? "" : "Tip: install VLC on the projector (Apps → store) for the smoothest non-stop playback.";
+}
+$("#pjm-add").addEventListener("click", () => $("#pjm-file").click());
+$("#pjm-file").addEventListener("change", async () => {
+  const files = [...$("#pjm-file").files]; if (!files.length) return;
+  const bar = $("#pjm-upbar"), b = $("#pjm-add"); bar.hidden = false; b.disabled = true;
+  const total = files.reduce((a, f) => a + f.size, 0); let done = 0, ok = 0;
+  for (const f of files) {
+    b.textContent = `Adding ${ok + 1} of ${files.length}…`;
+    const r = await new Promise((res) => {
+      const x = new XMLHttpRequest(); x.open("POST", "/api/projector/music_upload");
+      x.setRequestHeader("X-Pulse-Token", TOKEN); x.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+      x.upload.onprogress = (e) => { if (e.lengthComputable) bar.firstChild.style.width = ((done + e.loaded) / total * 100) + "%"; };
+      x.onloadend = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} res(j); };
+      x.send(f);
+    });
+    done += f.size; if (r.ok) ok++; else toast(f.name + ": " + (r.error || r.detail || "failed"), 5000);
+  }
+  bar.hidden = true; bar.firstChild.style.width = "0"; b.disabled = false; b.textContent = "Add songs…"; $("#pjm-file").value = "";
+  toast(`${ok} song(s) added to the projector`); loadPjMusic();
+});
+$("#pjm-play").addEventListener("click", () => pjCall("music_play", { shuffle: true }).then(() => setTimeout(loadPjMusic, 2000)));
+$("#pjm-play-order").addEventListener("click", () => pjCall("music_play", { shuffle: false }).then(() => setTimeout(loadPjMusic, 2000)));
+$("#pjm-stop").addEventListener("click", () => pjCall("music_stop"));
+$("#pjm-vol").addEventListener("input", (e) => ($("#pjm-volv").textContent = `${e.target.value} / ${e.target.max}`));
+$("#pjm-vol").addEventListener("change", (e) => pjCall("volume", { level: Number(e.target.value) }, true));

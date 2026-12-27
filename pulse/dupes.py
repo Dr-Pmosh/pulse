@@ -148,19 +148,18 @@ def _walk(root, min_size, hidden):
     by_size, big, cold, imgs, empty, broken, seen = {}, [], [], [], [], [], set()
     skip = {os.path.join(HOME, s) for s in SKIP_DIRS}
     cold_cut = time.time() - COLD_DAYS * 86400
-    stack = [root]
+    stack = [(root, False)]
     while stack:
         _check()
-        d = stack.pop()
+        d, app = stack.pop()  # app=True: hidden/app folder, only looked at for the biggest files
         try:
             entries = list(os.scandir(d))
         except OSError:
             continue
-        if not entries and d != root:
+        if not entries and d != root and not app:
             empty.append(d)
         for e in entries:
-            if not hidden and e.name.startswith("."):
-                continue
+            e_app = app or (not hidden and e.name.startswith("."))
             try:
                 st = e.stat(follow_symlinks=False)
             except OSError:
@@ -169,10 +168,14 @@ def _walk(root, min_size, hidden):
                 if not os.path.exists(e.path):
                     broken.append(e.path)
             elif stat.S_ISDIR(st.st_mode):
-                if e.path not in skip:
-                    stack.append(e.path)
+                stack.append((e.path, e_app or e.path in skip))
             elif stat.S_ISREG(st.st_mode) and st.st_size > 0:
                 state["files"] += 1
+                if e_app:
+                    if st.st_size >= 1_000_000 and (len(big) < BIG_KEEP or st.st_size > big[0][0]):
+                        (heapq.heappush if len(big) < BIG_KEEP else heapq.heappushpop)(
+                            big, (st.st_size, e.path, int(st.st_mtime), int(max(st.st_atime, st.st_mtime))))
+                    continue
                 if (st.st_dev, st.st_ino) in seen:
                     continue  # hard link to a file we already have: not a real copy
                 seen.add((st.st_dev, st.st_ino))
@@ -301,6 +304,25 @@ def _kind(path):
     return next((k for k, exts in KINDS.items() if ext in exts), "Other")
 
 
+def _app_owner(path):
+    """For files inside hidden/app folders: who owns it (these are shown, but not moved or deleted from Pulse)."""
+    if "/.local/share/Trash/" in path:
+        return "In the Trash: empty the Trash to free this"
+    rel = os.path.relpath(path, HOME) if path.startswith(HOME + "/") else path.lstrip("/")
+    parts = rel.split("/")[:-1]
+    i = next((n for n, x in enumerate(parts) if x.startswith(".")), None)
+    if i is None:
+        if not any(rel.startswith(x + "/") for x in SKIP_DIRS):
+            return None
+        i = 0
+    names = {".var": "a Flatpak app", ".steam": "Steam", "snap": "a Snap app", ".cache": "app caches",
+             ".mozilla": "Firefox", ".thunderbird": "Thunderbird", ".config": "an app (settings folder)", ".local": "an app"}
+    who = names.get(parts[i], "an app or setting")
+    if parts[i] == ".var" and len(parts) > i + 2:
+        who = parts[i + 2].split(".")[-1]
+    return f"Used by {who}: remove it from inside that app"
+
+
 def _relative(big):
     """Biggest files, sized against the biggest one found (so 'big' adapts as your files change)."""
     big = sorted(big, reverse=True)
@@ -314,7 +336,7 @@ def _relative(big):
             break
         tier = next(t for t in TIERS if rel >= t[0])
         out.append({"path": p, "size": s, "mtime": m, "used": u, "rel": round(rel, 3), "tier": tier[1],
-                    "tier_name": tier[2], "kind": _kind(p)})
+                    "tier_name": tier[2], "kind": _kind(p), "app": _app_owner(p)})
     return out[:150]
 
 
@@ -478,7 +500,7 @@ def move(paths, dest_root, job):
 
 
 def known_paths():
-    return ({f["path"] for g in state.get("groups", []) for f in g["files"]} | {b["path"] for b in state.get("big", [])}
+    return ({f["path"] for g in state.get("groups", []) for f in g["files"]} | {b["path"] for b in state.get("big", []) if not b.get("app")}
             | {c["path"] for c in state.get("cold", [])} | {f["path"] for g in state.get("similar", []) for f in g["files"]}
             | set(state.get("empty", [])) | set(state.get("broken", [])))
 

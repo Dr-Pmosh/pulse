@@ -20,6 +20,7 @@
       <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.5a9.5 9.5 0 0 1 12.4 0M9.2 16a4.6 4.6 0 0 1 5.6 0"/><circle cx="12" cy="19.4" r=".8"/></svg>Network</button>
       <button data-view="server"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>Server</button>
       <button data-view="toolbox"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Toolbox</button>
+      <button data-view="projector"><svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="9" rx="2"/><circle cx="15.5" cy="12.5" r="2.5"/><path d="M6 12.5h3M7 17v2M17 17v2"/></svg>Projector</button>
       <button data-view="laptop"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>Laptop</button>
       <button data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</button>
     </nav>
@@ -113,6 +114,15 @@
       <h1>Clean-up</h1>
       <p class="muted">Finds files that are exact copies (same contents, not just the same name) and your biggest files.
         Nothing is deleted: chosen files go to the Trash, so you can still restore them.</p>
+      <div class="card" id="junk-s-card">
+        <div class="card-h"><h2>Suggested junk</h2><button class="btn primary" id="junk-s-scan">Suggest junk</button></div>
+        <p class="muted small" id="junk-s-intro">Finds installers, unfinished downloads, files downloaded twice, archives you already unpacked, crash logs and old downloads.
+          Nothing is ticked for you: look through the list and tick what you want gone.</p>
+        <div class="junkbar" id="junk-s-bar" hidden><span class="muted small" id="junk-s-sum"></span>
+          <button class="link small" id="junk-s-safe">Tick the very likely junk</button><button class="link small" id="junk-s-none">Untick all</button>
+          <button class="btn primary small" id="junk-s-trash" disabled>Move to Trash</button></div>
+        <div id="junk-s-list"></div>
+      </div>
       <div class="card">
         <div class="scan-row">
           <label>Look in <select id="dupe-root">
@@ -124,7 +134,7 @@
             <option value="100000">100 KB</option><option value="1000000" selected>1 MB</option>
             <option value="10000000">10 MB</option><option value="100000000">100 MB</option></select></label>
           <label class="adv-only chk"><input type="checkbox" id="dupe-hidden"> Include hidden files</label>
-          <div class="right"><button id="dupe-start" class="btn primary">Find copies</button><button id="dupe-stop" class="btn" hidden>Stop</button></div>
+          <div class="right"><button id="dupe-start" class="btn primary">Scan for copies &amp; big files</button><button id="dupe-stop" class="btn" hidden>Stop</button></div>
         </div>
         <div id="dupe-progress" hidden><div class="meter"><div id="dupe-bar"></div></div><p class="muted small" id="dupe-stage"></p></div>
       </div>
@@ -231,6 +241,107 @@
           <li>Plug in the Zigbee stick (with a short USB extension cable, away from the server).</li>
           <li>Open the server from this page and create your account.</li>
         </ol>
+      </div>
+    </section>
+
+    <!-- PROJECTOR -->
+    <section id="v-projector" class="view">
+      <div class="title-row"><h1>Projector</h1><div class="right"><button id="pj-refresh" class="btn">Look again</button></div></div>
+      <p class="muted">Control your smart projector over Wi-Fi, send it videos, or use it as a big screen on the cable.</p>
+      <div id="pj-install"></div>
+      <div class="card" id="pj-setup">
+        <div class="card-h"><h2>Connect to the projector</h2><span class="muted small" id="pj-state"></span></div>
+        <ol class="small pj-steps" id="pj-steps">
+          <li>On the projector: Settings → About → click “Build number” 7 times. Then Developer options → turn on <b>USB debugging</b> and <b>Network/Wireless debugging</b> (or “ADB over network”).</li>
+          <li>Press <b>Find it</b> below (or type its address, shown in its Wi-Fi settings).</li>
+          <li>On the projector, choose <b>Always allow</b> when it asks.</li>
+        </ol>
+        <div class="pj-row"><input id="pj-host" placeholder="e.g. 192.168.1.50" aria-label="Projector address" autocomplete="off">
+          <button class="btn primary" id="pj-connect">Connect</button><button class="btn" id="pj-find">Find it</button></div>
+        <div id="pj-found"></div>
+      </div>
+      <div id="pj-main" hidden>
+        <div class="chips pj-tabs" role="tablist"><button class="chip on" data-pjtab="control" role="tab">Remote &amp; apps</button><button class="chip" data-pjtab="music" role="tab">Background music</button></div>
+        <div id="pj-music" hidden>
+          <div class="card" id="pjm-menu" hidden>
+            <div class="card-h"><h2>Home-screen music</h2><span class="muted small" id="pjm-menu-ver"></span></div>
+            <p class="muted small">Plays on the home screen, in settings and the built-in apps, and stops when you open Netflix, VLC and the like.
+              Pick any of your songs below with “Use as home-screen music”.</p>
+            <dl class="kv" id="pjm-menu-info"></dl>
+            <div class="pj-btns" id="pjm-menu-btns"></div>
+          </div>
+          <div class="grid2">
+            <div class="card">
+              <div class="card-h"><h2>Your background music</h2><span class="muted small" id="pjm-count"></span></div>
+              <p class="muted small">Add songs from this laptop. They're kept on the projector, so they play even when the laptop is off.</p>
+              <div class="pj-btns"><input type="file" id="pjm-file" accept="audio/*,.mp3,.flac,.m4a,.ogg,.wav,.opus" multiple hidden>
+                <button class="btn" id="pjm-add">Add songs…</button>
+                <button class="btn" id="pjm-play" title="Plays all your songs in VLC (the home-screen music pauses meanwhile)">▶ Play all now (random)</button><button class="btn" id="pjm-play-order">Play all in order</button>
+                <button class="btn" id="pjm-stop">■ Stop</button></div>
+              <div class="meter" id="pjm-upbar" hidden><div></div></div>
+              <div class="pj-vol"><span class="muted small">Volume</span><input type="range" id="pjm-vol" min="0" max="15" aria-label="Projector volume"><span class="small" id="pjm-volv"></span></div>
+              <div id="pjm-songs"></div>
+            </div>
+            <div class="card">
+              <h2>Music that's already there</h2>
+              <p class="muted small">The projector's home screen or another app playing its own music? Silence it here, then play yours. You can turn it back on any time.</p>
+              <div id="pjm-sources"></div>
+              <p class="muted small" id="pjm-vlc"></p>
+            </div>
+          </div>
+        </div>
+        <div id="pj-control">
+        <div class="grid2">
+          <div class="card">
+            <div class="card-h"><h2>Remote</h2><span class="muted small">Arrow keys, Enter and Backspace work too</span></div>
+            <div class="remote">
+              <div class="rrow"><button class="rb pwr" data-k="power" title="Power">⏻</button><button class="rb" data-k="input" title="Input / source">Input</button><button class="rb" data-k="settings" title="Settings">⚙</button></div>
+              <div class="dpad"><button class="rb" data-k="up" aria-label="Up">▲</button><button class="rb" data-k="left" aria-label="Left">◀</button>
+                <button class="rb ok" data-k="ok">OK</button><button class="rb" data-k="right" aria-label="Right">▶</button><button class="rb" data-k="down" aria-label="Down">▼</button></div>
+              <div class="rrow"><button class="rb" data-k="back" title="Back">↩ Back</button><button class="rb" data-k="home" title="Home">⌂ Home</button><button class="rb" data-k="menu" title="Menu">☰</button></div>
+              <div class="rrow"><button class="rb" data-k="vol_down" aria-label="Volume down">🔉</button><button class="rb" data-k="mute" aria-label="Mute">🔇</button><button class="rb" data-k="vol_up" aria-label="Volume up">🔊</button></div>
+              <div class="rrow"><button class="rb" data-k="prev" aria-label="Previous">⏮</button><button class="rb" data-k="play" aria-label="Play or pause">⏯</button><button class="rb" data-k="next" aria-label="Next">⏭</button></div>
+            </div>
+            <div class="pj-row"><input id="pj-text" placeholder="Type into the projector (search boxes etc.)" aria-label="Text to type"><button class="btn" id="pj-send-text">Type</button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2 id="pj-name">Projector</h2><div class="right"><button class="btn small" id="pj-shot">See its screen</button></div></div>
+            <dl class="kv" id="pj-info"></dl>
+            <img id="pj-screen" alt="What the projector shows right now" hidden>
+            <div class="pj-btns"><button class="btn" id="pj-mirror">Control it from the laptop</button>
+              <button class="btn" data-pw="reboot">Restart</button></div>
+            <p class="muted small">For standby, use the projector's own remote: the software sleep/wake can leave its speaker silent until a restart.</p>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <h2>Play on the projector</h2>
+            <p class="muted small">Paste a YouTube or any web link and it opens on the projector.</p>
+            <div class="pj-row"><input id="pj-link" placeholder="https://…" aria-label="Link"><button class="btn primary" id="pj-open">Open</button></div>
+            <p class="muted small">Or send a video, music, photo or app (.apk) from this laptop. Videos start playing right away.</p>
+            <div class="pj-row"><input type="file" id="pj-file" hidden><button class="btn" id="pj-pick">Choose file…</button>
+              <label class="chk small"><input type="checkbox" id="pj-play" checked> Play it when it arrives</label></div>
+            <div class="meter" id="pj-upbar" hidden><div></div></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Apps on the projector</h2><span class="muted small" id="pj-appcount"></span></div>
+            <div class="pj-apps" id="pj-apps"></div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card" id="pj-hdmi">
+          <div class="card-h"><h2>On the cable (HDMI)</h2><span class="muted small" id="pj-hdmi-state"></span></div>
+          <p class="muted small">Projector mode: the laptop won't sleep or lock, pop-ups stay quiet and sound goes to the projector. Press Back to normal when done.</p>
+          <div class="pj-btns"><button class="btn" data-lay="mirror">Same picture</button><button class="btn" data-lay="extend">Extra screen</button>
+            <button class="btn" data-lay="only">Projector only</button><button class="btn primary" id="pj-normal" hidden>Back to normal</button></div>
+        </div>
+        <div class="card">
+          <h2>Without a cable</h2>
+          <p class="muted small">Show the laptop screen on the projector over Wi-Fi (Miracast / Chromecast). On the projector, open its “Screen mirroring” or “Miracast” app first.</p>
+          <div class="pj-btns" id="pj-cast"></div>
+        </div>
       </div>
     </section>
 

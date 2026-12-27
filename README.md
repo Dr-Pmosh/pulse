@@ -11,12 +11,14 @@ A quiet, private health dashboard for a laptop running Linux Mint.
 - **Live**: every second: each processor core, temperatures, fan, memory, drive and internet speed, graphics, power; program list with End.
 - **Clean-up**: exact duplicates (parallel, remembers files so re-scans take seconds), similar photos (resized/re-saved), empty folders,
   broken shortcuts, biggest files (ranked against your current biggest file: Huge / Very big / Big); moves chosen ones to the Trash (never every copy).
-- Biggest files and files not opened in 6+ months: tick them, then Move to Trash or Move to another drive (lands in "From laptop", same folders; copied and checked before removal).
+- Suggested junk: one button finds installers (and which apps are already installed), unfinished downloads, files downloaded twice, archives already unpacked, old Pulse installers, crash logs, torrents and old downloads. Nothing is pre-ticked; review and tick each one, or tick the "very likely junk" groups.
+- Biggest files (any big file, also inside hidden app folders and the Trash; scan your other drive too) and files not opened in 6+ months: tick them, then Move to Trash or Move to another drive (lands in "From laptop", same folders; copied and checked before removal).
 - Also: app caches cleared with BleachBit (caches only), Disk Usage Analyzer shortcut, right-click "Find duplicates here" in Files.
 - **Network**: which internet services each app talks to (+ OpenSnitch to block apps), who's on the home network (named, "new" badge), Wi-Fi signal, router response, router settings link.
 - **Server**: is the home server (Home Assistant) up? One click to open it.
 - **Toolbox**: Android phones (screen mirroring, photo backup, restart modes) and iPhone backup, via adb/scrcpy/libimobiledevice;
   what's plugged in over USB; IR remote tips; KDE Connect (phone over Wi-Fi: ring, message, pair).
+- **Projector**: smart (Android) projector over Wi-Fi: remote (also keyboard arrows), type text, open apps, open YouTube/web links, send videos/music/photos (auto-play) or install .apk, see its screen, control it from the laptop (scrcpy), sleep/wake/restart, temperature and storage. HDMI projector mode (mirror / extra screen / projector only, no sleep or lock, no pop-ups, sound to HDMI, one click back to normal). Wireless display (Miracast/Chromecast) via GNOME Network Displays. Background music: keep your own songs on the projector, play shuffled or in order, volume, stop; silence the home screen's (or any app's) own music and turn it back on. Works with the Wii Menu Music home-screen app: pick any song as the home-screen music (converted to Ogg automatically, original kept and restorable), silence it or turn it back on. Find scans the whole home network. No software sleep/wake (it can silence some projectors' speakers).
 - **Laptop**: battery modes (Saver/Balanced/Performance via TLP, full TLP report), drive health details
   (every SMART value, error and self-test log) and drive self-tests (quick/full, progress shown); hardware details + "Copy report for AI" (personal details left out).
 

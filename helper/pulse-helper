@@ -7,6 +7,7 @@ Usage: pulse-helper ACTION[:ARG] [ACTION[:ARG] ...]   -> prints JSON results
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -154,6 +155,17 @@ def a_install_phone_tools(_):
     return bool(got), "installed: " + ", ".join(got) + (f"; not available: {', '.join(missing)}" if missing else "")
 
 
+def a_install_cast(_):
+    """Wireless display (Miracast / Chromecast) to the projector; opens the port it needs to your home network only."""
+    ok, out = run(["apt-get", "install", "-y", "gnome-network-displays"], timeout=1200)
+    if not ok:
+        return False, out
+    if shutil.which("ufw"):
+        for net in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"):
+            run(["ufw", "allow", "from", net, "to", "any", "port", "7236", "proto", "tcp", "comment", "Pulse wireless display"])
+    return True, "Wireless display installed"
+
+
 def a_install_kdeconnect(_):
     ok, out = run(["apt-get", "install", "-y", "kdeconnect"], timeout=1200)
     if not ok:
@@ -288,6 +300,7 @@ ACTIONS = {
     "apt_clean": lambda _: run(["apt-get", "clean"]),
     "vacuum_journal": lambda _: run(["journalctl", "--vacuum-size=200M"]),
     "install_phone_tools": a_install_phone_tools,
+    "install_cast": a_install_cast,
     "install_kdeconnect": a_install_kdeconnect,
     "install_bleachbit": lambda _: run(["apt-get", "install", "-y", "--no-install-recommends", "bleachbit"]),
     "install_opensnitch": a_install_opensnitch,

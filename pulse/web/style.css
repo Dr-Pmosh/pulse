@@ -355,3 +355,42 @@ pre.report { max-height: 360px; overflow: auto; background: var(--surface-2); pa
 .movebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .movebar select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--ink); }
 .drow.cold { grid-template-columns: auto 1fr auto auto auto; cursor: pointer; }
+.brow.app { cursor: default; } .brow.app input { opacity: .35; }
+.junkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 10px; }
+.junkbar .btn { margin-left: auto; }
+.jcat { border-top: 1px solid var(--line); }
+.jcat > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 0; cursor: pointer; list-style: none; }
+.jcat > summary::-webkit-details-marker { display: none; }
+.jcat > summary input, .jrow input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.jcat .jt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jcat .n { font-variant-numeric: tabular-nums; color: var(--muted); }
+.jrow { grid-template-columns: auto minmax(0, 1fr) auto auto auto; padding-left: 28px; cursor: pointer; }
+@media (max-width: 640px) { .jcat > summary { grid-template-columns: auto minmax(0, 1fr) auto; } .jcat > summary .tag { display: none; } .jrow { padding-left: 0; } }
+.tag.ok { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good-ink); }
+@media (max-width: 640px) { .jrow { grid-template-columns: auto minmax(0, 1fr) auto auto; } .jrow > .muted.small { display: none; } }
+.pj-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.pj-row input:not([type]), .pj-row input[type=text] { flex: 1; min-width: 180px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--ink); }
+.pj-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.pj-btns .btn.on { outline: 2px solid var(--accent); }
+.pj-steps { margin: 6px 0 4px; padding-left: 20px; line-height: 1.6; color: var(--ink-2); }
+.remote { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0; }
+.rrow { display: flex; gap: 10px; }
+.rb { min-width: 56px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: 15px; cursor: pointer; padding: 0 12px; }
+.rb:hover { border-color: var(--accent); } .rb:active { transform: scale(.96); }
+.rb.pwr { color: #e5484d; }
+.dpad { display: grid; grid-template: repeat(3, 48px) / repeat(3, 60px); gap: 6px; }
+.dpad .rb:nth-child(1) { grid-area: 1 / 2; } .dpad .rb:nth-child(2) { grid-area: 2 / 1; } .dpad .ok { grid-area: 2 / 2; border-radius: 50%; background: var(--accent); color: #fff; border: 0; }
+.dpad .rb:nth-child(4) { grid-area: 2 / 3; } .dpad .rb:nth-child(5) { grid-area: 3 / 2; }
+#pj-screen { width: 100%; border-radius: 10px; margin-top: 12px; border: 1px solid var(--line); }
+.pj-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 320px; overflow: auto; }
+.app-tile { padding: 12px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-tile:hover { border-color: var(--accent); }
+.good { color: var(--good-ink); }
+#pj-upbar { margin-top: 8px; } #pj-upbar > div { height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .2s; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+.pj-tabs { margin: 0 0 14px; }
+.pj-vol { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; }
+.pj-vol input { flex: 1; max-width: 260px; accent-color: var(--accent); }
+.pjm-song { grid-template-columns: minmax(0, 1fr) auto auto; }
+.pjm-src { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }
+.pjm-song.withuse { grid-template-columns: minmax(0, 1fr) auto auto auto; } #pjm-menu .kv { grid-template-columns: max-content 1fr; }

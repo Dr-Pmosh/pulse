@@ -13,6 +13,7 @@ say "Installing the few system parts Pulse needs (asks for your password once)"
 PKGS="python3 python3-gi python3-pil smartmontools"
 if apt-cache show gir1.2-webkit2-4.1 >/dev/null 2>&1; then PKGS="$PKGS gir1.2-webkit2-4.1"; else PKGS="$PKGS gir1.2-webkit2-4.0"; fi
 command -v pkexec >/dev/null || PKGS="$PKGS pkexec"
+command -v ffmpeg >/dev/null || PKGS="$PKGS ffmpeg"  # converts songs for the projector's home-screen music
 sudo apt-get update -qq
 # --no-install-recommends stops smartmontools from pulling in a mail server
 sudo apt-get install -y --no-install-recommends $PKGS

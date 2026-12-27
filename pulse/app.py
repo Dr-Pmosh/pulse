@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION, appnet, checks, integrations, jobs, live, smart, collector, dupes, network, rollup, sensors, speedtest, store, toolbox
+from . import VERSION, appnet, checks, integrations, jobs, live, smart, collector, dupes, junk, network, projector, rollup, sensors, speedtest, store, toolbox
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 TOKEN = secrets.token_urlsafe(24)
@@ -132,7 +132,7 @@ def apps(con, start, end):
     return {"items": items, "since": first, "accurate": appnet.accurate_on()}
 
 
-FIX_NAMES = {"install_phone_tools": "Installing phone tools", "install_kdeconnect": "Installing KDE Connect",
+FIX_NAMES = {"install_phone_tools": "Installing phone tools", "install_cast": "Installing wireless display", "install_kdeconnect": "Installing KDE Connect",
              "install_bleachbit": "Installing BleachBit", "install_opensnitch": "Installing OpenSnitch",
              "install_tlp": "Installing TLP", "install_nethogs": "Setting up accurate app tracking",
              "smart": "Reading drive health", "smart_dump": "Reading drive health", "apt_clean": "Cleaning package cache"}
@@ -295,7 +295,7 @@ def report(con):
 def run_fixes(con, actions):
     known = {i["fix"]["action"]: i["fix"] for i in (store.kv_get(con, "findings") or {"items": []})["items"] if i.get("fix")}
     known.setdefault("smart", {"action": "smart", "root": True})
-    for a in ("install_phone_tools", "install_kdeconnect", "install_bleachbit", "install_opensnitch", "opensnitch_on", "opensnitch_off"):
+    for a in ("install_phone_tools", "install_cast", "install_kdeconnect", "install_bleachbit", "install_opensnitch", "opensnitch_on", "opensnitch_off"):
         known.setdefault(a, {"action": a, "root": True})
     known.setdefault("open:baobab-home", {"action": "open:baobab-home", "root": False})
     s = store.load_settings()
@@ -401,6 +401,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, series(con, q.get("metric", "net"), int(q["start"]), int(q["end"]), unit))
             if u.path == "/api/apps":
                 return self._send(200, apps(con, int(q["start"]), int(q["end"])))
+            if u.path == "/api/projector":
+                return self._send(200, projector.status(con))
+            if u.path == "/api/projector/music":
+                return self._send(200, projector.music_status(con))
+            if u.path == "/api/projector/apps":
+                return self._send(200, projector.apps(con))
+            if u.path == "/api/projector/screen":
+                img = projector.screenshot(con)
+                return self._send(200, img, "image/png") if img else self._send(404, {"error": "no picture"})
+            if u.path == "/api/junk":
+                return self._send(200, junk.status())
             if u.path == "/api/drives":
                 return self._send(200, dupes.drives())
             if u.path == "/api/dupes":
@@ -445,6 +456,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._guard():
             return
+        if self.path in ("/api/projector/send", "/api/projector/music_upload"):  # a file from the page, streamed to the projector
+            from urllib.parse import unquote
+            name = unquote(self.headers.get("X-File-Name", "file"))
+            con = store.connect()
+            try:
+                with jobs.track("projector", f"Sending {name[:40]} to the projector"):
+                    size = int(self.headers.get("Content-Length") or 0)
+                    res = (projector.music_upload(con, name, self.rfile, size) if self.path.endswith("music_upload") else
+                           projector.send(con, name, self.rfile, size, play=self.headers.get("X-Play", "1") == "1"))
+                return self._send(200, res)
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            finally:
+                con.close()
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 100_000)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -481,6 +506,49 @@ class Handler(BaseHTTPRequestHandler):
                                                    bool(body.get("hidden"))))
             if self.path == "/api/dupes/cancel":
                 return self._send(200, dupes.cancel())
+            if self.path.startswith("/api/projector/"):
+                act = self.path.rsplit("/", 1)[1]
+                if act == "host":
+                    return self._send(200, projector.set_host(con, str(body.get("host", ""))))
+                if act == "find":
+                    return self._send(200, projector.find(con))
+                if act == "key":
+                    return self._send(200, projector.key(con, str(body.get("key", ""))))
+                if act == "text":
+                    return self._send(200, projector.text(con, body.get("text", "")))
+                if act == "launch":
+                    return self._send(200, projector.launch(con, str(body.get("app", ""))))
+                if act == "link":
+                    return self._send(200, projector.open_link(con, str(body.get("url", ""))))
+                if act == "mirror":
+                    return self._send(200, projector.mirror(con))
+                if act == "power":
+                    return self._send(200, projector.power(con, str(body.get("what", ""))))
+                if act == "cast":
+                    return self._send(200, projector.cast())
+                if act == "music_play":
+                    return self._send(200, projector.music_play(con, bool(body.get("shuffle", True))))
+                if act == "menu_use":
+                    return self._send(200, projector.menu_use(con, str(body.get("name", ""))))
+                if act == "menu_restore":
+                    return self._send(200, projector.menu_restore(con))
+                if act == "music_stop":
+                    return self._send(200, projector.music_stop(con))
+                if act == "music_delete":
+                    return self._send(200, projector.music_delete(con, str(body.get("name", ""))))
+                if act == "app_sound":
+                    return self._send(200, projector.app_sound(con, str(body.get("app", "")), bool(body.get("on"))))
+                if act == "volume":
+                    return self._send(200, projector.set_volume(con, body.get("level", 0)))
+                if act == "hdmi":
+                    return self._send(200, projector.hdmi_on(con, str(body.get("layout", ""))) if body.get("on") else projector.hdmi_off(con))
+            if self.path == "/api/junk/scan":
+                return self._send(200, jobs.start("junk", "Looking for junk files", junk.scan).as_dict())
+            if self.path == "/api/junk/trash":
+                res = junk.trash([p for p in body.get("paths", []) if isinstance(p, str)][:5000])
+                if res["trashed"]:
+                    store.log_action(con, "trash_junk", True, f"{res['trashed']} files, {res['freed']} bytes to Trash")
+                return self._send(200, res)
             if self.path == "/api/dupes/move":
                 paths = [p for p in body.get("paths", []) if isinstance(p, str)][:5000]
                 dest = str(body.get("dest", ""))
@@ -559,6 +627,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 return self._send(200, store.save_settings(body))
             return self._send(404, {"error": "not found"})
+        except (KeyError, ValueError, TypeError) as e:
+            return self._send(400, {"error": str(e)})
         finally:
             con.close()
 
