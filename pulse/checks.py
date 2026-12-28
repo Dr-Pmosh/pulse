@@ -266,12 +266,55 @@ def check_updates(con, settings):
                          "Plug in the charger first. A terminal opens and asks before installing anything.",
                          fix("terminal:fwupdmgr update", "Install in terminal", safe=False, root=False)))
         elif rc == 0 or "No updates" in so:
-            out.append(F("firmware", "Updates", "ok", "Firmware is up to date",
-                         "Based on the last firmware list download."))
+            if bios_covered():
+                out.append(F("firmware", "Updates", "ok", "Firmware is up to date",
+                             "Based on the last firmware list download."))
+            else:
+                date = sensors.dmi("bios_date")
+                out.append(F("firmware", "Updates", "ok", "No firmware updates found, but the BIOS can't be checked",
+                             "Linux's firmware service has no BIOS listed for this computer. " +
+                             (f"Yours is dated {date} (month/day/year). " if date else "") +
+                             "Look on the maker's support website for a newer one."))
     return out
 
 
+def bios_covered():
+    """Does the Linux firmware service (LVFS) carry BIOS updates for this computer?"""
+    _, so, _ = sh(["fwupdmgr", "get-devices", "--json"], timeout=40)
+    try:
+        devs = json.loads(so).get("Devices", [])
+    except ValueError:
+        return False
+    return any(d.get("Name") in ("System Firmware", "BIOS") and "supported" in d.get("Flags", []) for d in devs)
+
+
 # ---------------------------------------------------------------- security
+def listening_ports(ss_output):
+    """{'tcp 8080': {'program', …}} for ports other devices could reach. Linux only names your own programs."""
+    ports = {}
+    for line in ss_output.splitlines():
+        f = line.split()
+        if len(f) < 5:
+            continue
+        host, _, port = f[4].rpartition(":")
+        host = host.split("%")[0].strip("[]").removeprefix("::ffff:")  # IPv4 address written the IPv6 way
+        if host.startswith("127.") or host in ("::1", "localhost") or "%lo:" in f[4]:
+            continue  # only this computer can reach it
+        ports.setdefault(f"{f[0]} {port}", set()).update(re.findall(r'\("([^"]+)",pid=', line))
+    return ports
+
+
+def describe_ports(ports, programs):
+    """'app (tcp 1, udp 2); not named: tcp 3'"""
+    groups = {}
+    for p in ports:
+        groups.setdefault(" + ".join(sorted(programs[p])), []).append(p)
+    parts = [f"{name} ({', '.join(ps)})" for name, ps in sorted(groups.items()) if name]
+    if "" in groups:
+        parts.append("run by the system or another user, so Pulse can't see the name: " + ", ".join(groups[""]))
+    return "; ".join(parts)
+
+
 def check_security(con, settings):
     out = []
     ufw_conf = sensors.read("/etc/ufw/ufw.conf", "") or ""
@@ -298,20 +341,12 @@ def check_security(con, settings):
             out.append(F("ssh", "Security", "warn", "Remote login (SSH) is switched on",
                          "Lets other computers log in to this computer. Turn it off unless you use it.",
                          fix("disable_ssh", "Turn off", safe=False)))
-    rc, so, _ = sh(["ss", "-Hltun"])
-    open_ports = set()
-    for line in so.splitlines():
-        f = line.split()
-        if len(f) >= 5:
-            addr = f[4]
-            host, _, port = addr.rpartition(":")
-            if not host.startswith(("127.", "[::1]", "::1", "localhost")) and not host.startswith("%lo"):
-                if host.split("%")[0] not in ("127.0.0.53", "127.0.0.54"):
-                    open_ports.add(f"{f[0]} {port}")
+    rc, so, _ = sh(["ss", "-Hltunp"])
+    programs = listening_ports(so)
     def temporary(p):  # random high UDP ports opened by apps for outgoing traffic
         proto, port = p.split()
         return proto == "udp" and port.isdigit() and 32768 <= int(port) <= 60999
-    open_ports = sorted(p for p in open_ports if not p.endswith((" 5353", " 68", " 546")) and not temporary(p))
+    open_ports = sorted(p for p in programs if not p.endswith((" 5353", " 68", " 546")) and not temporary(p))
     def known(p):  # well-known, expected programs
         port = int(p.split()[1]) if p.split()[1].isdigit() else 0
         if 1714 <= port <= 1764:
@@ -321,8 +356,8 @@ def check_security(con, settings):
     unknown = [p for p in open_ports if not known(p)]
     if unknown:
         out.append(F("ports", "Security", "info", f"{len(unknown)} unknown network port(s) open to other devices",
-                     "Programs listening for connections from your network: " + ", ".join(unknown) +
-                     ". Fine if you know what they are; the firewall blocks them from outside when it's on." +
+                     "Programs listening for connections from your network: " + describe_ports(unknown, programs) +
+                     ". Fine if you know what they are; when the firewall is on, it blocks them unless you've allowed them." +
                      (f" Also open, expected: {', '.join(names)}." if names else "")))
     elif names:
         out.append(F("ports", "Security", "ok", "Only expected programs accept connections",
@@ -409,6 +444,9 @@ def check_speed(con, settings):
                   "Based on the last 3 tests. Could be the provider, the router, or Wi-Fi signal where the computer is.")]
     if usual and recent > usual * 1.5:
         return [F("speed", "Internet", "info", f"Internet got faster ({recent:.0f} vs normally {usual:.0f} Mbps)", "")]
+    if usual and rows[0][1] < usual * 0.6:  # one slow test isn't a trend, but don't call it normal
+        return [F("speed", "Internet", "info", f"The last speed test was slow ({rows[0][1]:.0f} vs normally {usual:.0f} Mbps)",
+                  "Just one test so far, so it may be a blip. Run another; if it stays slow, try closer to the router.")]
     return [F("speed", "Internet", "ok", f"Internet speed is normal (about {usual:.0f} Mbps down)", "")]
 
 
