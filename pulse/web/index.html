@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Pulse<small id="machine-name"></small></span></div>
+    <nav id="nav">
+      <button data-view="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+      <button data-view="fix"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.5 17.2a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.2-.4-.4-2.2z"/></svg>Fix it</button>
+      <button data-view="usage"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Usage</button>
+      <button data-view="time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Time</button>
+      <button data-view="cleanup"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Clean-up</button>
+      <button data-view="checks"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Checks</button>
+      <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.5a9.5 9.5 0 0 1 12.4 0M9.2 16a4.6 4.6 0 0 1 5.6 0"/><circle cx="12" cy="19.4" r=".8"/></svg>Network</button>
+      <button data-view="server"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>Server</button>
+      <button data-view="toolbox"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Toolbox</button>
+      <button data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</button>
+    </nav>
+    <div class="jobs" id="jobs" hidden><div class="jobs-h">Running</div><div id="jobs-list"></div></div>
+    <div class="themes" id="themes" role="group" aria-label="Colours"></div>
+    <label class="adv"><input type="checkbox" id="advanced"><span class="sw"></span>Advanced</label>
+  </aside>
+
+  <main>
+    <div id="upd-banner" class="upd-banner" role="status" hidden>
+      <div class="upd-b-text"><strong id="upd-b-title">A new version of Pulse is ready</strong>
+        <span class="muted small" id="upd-b-sub"></span></div>
+      <button class="link small" id="upd-b-notes" hidden>What's new</button>
+      <button class="btn primary small" id="upd-b-go">Update now <span class="tag">password</span></button>
+      <button class="link small" id="upd-b-later">Later</button>
+    </div>
+    <!-- HOME -->
+    <section id="v-home" class="view on">
+      <header class="hero">
+        <div id="hero-icon" class="hero-icon"></div>
+        <div>
+          <h1 id="hero-title">Checking your computer…</h1>
+          <p id="hero-sub" class="muted"></p>
+        </div>
+        <button id="fix-safe" class="btn primary" hidden></button>
+        <button class="btn" data-go="fix" id="home-fixit">Something wrong? Fix it</button>
+      </header>
+      <div class="tiles" id="home-tiles"></div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>Updates</h2><button class="link" id="home-recheck">Check again</button></div>
+          <div id="home-updates"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Clean-up</h2><button class="link" data-go="cleanup">More →</button></div>
+          <p class="muted small" style="margin-top:0">Old update downloads, old logs, picture previews and app caches. Your files and the Trash are left alone.</p>
+          <div class="btns" style="margin-top:0"><button class="btn primary" id="home-clean">Clean now <span class="tag">password</span></button></div>
+          <p class="small" id="home-clean-status" role="status"></p>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>Needs attention</h2><button class="link" data-go="checks">All checks →</button></div>
+          <ul class="findings" id="home-findings"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Internet, last 7 days</h2><button class="link" data-go="history">Details →</button></div>
+          <div class="legend" id="home-legend"></div>
+          <div class="chart" id="home-chart"></div>
+        </div>
+      </div>
+      <p class="note" id="collector-note" hidden></p>
+    </section>
+
+    <!-- FIX IT (Laptop Fixer) -->
+    <section id="v-fix" class="view">
+      <header class="hero">
+        <div id="fx-icon" class="hero-icon"></div>
+        <div>
+          <h1 id="fx-title">Something wrong?</h1>
+          <p id="fx-sub" class="muted">Pulse checks the internet, Wi-Fi, DNS, VPN, disk, memory, battery, services and updates. Works without internet.</p>
+        </div>
+        <button id="fx-check" class="btn">Check again</button>
+        <button id="fx-auto" class="btn primary" hidden>Fix it <span class="tag">password</span></button>
+      </header>
+      <div class="card">
+        <div class="card-h"><h2>What's wrong?</h2><span class="muted small">Pick one, or describe it</span></div>
+        <div class="chips" id="fx-symptoms"></div>
+        <div class="form-row"><input type="text" id="fx-text" spellcheck="true" placeholder="e.g. websites won't load since I turned on the VPN"><button class="btn" id="fx-solve">Look into it</button></div>
+        <div id="fx-solution" hidden></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Diagnosis</h2><span class="muted small" id="fx-when"></span></div>
+        <ul class="findings" id="fx-items"><li class="muted">Checking…</li></ul>
+      </div>
+      <div class="card adv-only" id="fx-ai">
+        <div class="card-h"><h2>AI help (when online)</h2><span class="muted small">Only sends the diagnosis, never your files, names or addresses</span></div>
+        <p class="muted small" style="margin-top:0">For problems the built-in fixes don't cover. AI answers are shown, never run.</p>
+        <div class="btns" style="margin-top:0">
+          <button class="btn" id="fx-ask" hidden>Ask AI about this</button>
+          <button class="btn" id="fx-copy">Copy problem for any AI chat</button>
+        </div>
+        <div id="fx-ai-setup"></div>
+        <div id="fx-ai-answer" class="ai-answer" hidden></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h2>Watchdog</h2><span id="fx-wd-state" class="muted"></span></div>
+          <p class="muted small" style="margin-top:0">Checks every 2 minutes in the background and repairs the internet and DNS by itself (at most 3 times an hour). Everything it does is listed here.</p>
+          <div class="btns" style="margin-top:0"><button class="btn small" id="fx-wd-toggle"></button></div>
+          <ul class="plain small" id="fx-wd-log"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Backups and undo</h2></div>
+          <p class="muted small" style="margin-top:0">Every fix backs up the settings it changes first. Undo puts them back.</p>
+          <div id="fx-backups"></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card adv-only" id="fx-phone-card">
+          <div class="card-h"><h2>From your phone</h2><span id="fx-ph-state" class="muted"></span></div>
+          <p class="muted small" style="margin-top:0">Check and fix this computer from your phone over Tailscale. Only your own Tailscale devices can open it; nothing is opened to the internet or the home network.</p>
+          <div id="fx-phone"></div>
+        </div>
+        <div class="card adv-only">
+          <div class="card-h"><h2>Rescue kit</h2></div>
+          <p class="muted small" style="margin-top:0">Everything needed to fix a computer with no internet, on a USB stick or as an offline copy: works even on a computer without Pulse.</p>
+          <div id="fx-kit"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Fix history (all computers)</h2><button class="link" id="fx-hist-refresh">Look again</button></div>
+        <p class="muted small" style="margin-top:0">Every computer sends what broke and what fixed it to your Home Assistant server (Logbook), so repeat problems stand out. Phone alerts use the Home Assistant app.</p>
+        <div class="form">
+          <label class="row"><span>Keep fix history on the home server</span><input type="checkbox" data-set="fix_history_server"></label>
+          <label class="row"><span>Phone alert when the watchdog fixes something or can't</span><input type="checkbox" data-set="fix_alerts_phone"></label>
+          <label class="row form-row"><span>Alert to</span><input type="text" data-set="alert_service" spellcheck="false" placeholder="notify.notify"></label>
+          <p class="muted small">Use <code>notify.notify</code>, or your phone's own one, e.g. <code>notify.mobile_app_pixel_7</code> (Home Assistant → Developer tools → Actions, type "notify").</p>
+        </div>
+        <div id="fx-history"></div>
+      </div>
+      <div class="card adv-only" id="fx-peers-card">
+        <div class="card-h"><h2>Rescue another computer</h2><button class="link" id="fx-peers-refresh">Look again</button></div>
+        <p class="muted small" style="margin-top:0">When a computer at home has no internet, fix it from this one over the home network or Tailscale. Nobody types commands.</p>
+        <div id="fx-peers"></div>
+        <div class="form-row"><input type="text" id="fx-peer-user" spellcheck="false" placeholder="user name" style="max-width:140px"><input type="text" id="fx-peer-host" spellcheck="false" placeholder="other computer: name or address"><button class="btn small" id="fx-peer-check">Check it</button><button class="btn small" id="fx-peer-fix">Fix it</button></div>
+        <div id="fx-remote" hidden></div>
+        <details class="passed" style="margin-top:14px"><summary>Let other computers rescue this one</summary>
+          <p class="muted small" id="fx-rescue-state"></p>
+          <div class="btns" style="margin-top:6px"><button class="btn small" id="fx-rescue-toggle"></button><button class="btn small" id="fx-key" hidden>Set up a rescue key (no password for checks)</button></div>
+          <p class="muted small">If this window won't open at all, open a terminal and type <code>sudo pulse-rescue</code>. It runs the same checks and fixes.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- USAGE: over time and right now -->
+    <section id="v-usage" class="view">
+      <h1>Usage</h1>
+      <div class="filters"><div class="chips" id="usage-mode">
+        <button class="chip" data-mode="past">Over time</button><button class="chip" data-mode="now">Right now</button>
+      </div></div>
+      <div id="usage-past">
+      <div class="filters">
+        <div class="chips" id="metric-chips"></div>
+      </div>
+      <div class="filters">
+        <div class="chips" id="range-chips"></div>
+        <span id="custom-range" hidden>
+          <input type="date" id="from"> – <input type="date" id="to">
+        </span>
+        <label class="per">Per <select id="unit"></select></label>
+      </div>
+      <div class="tiles" id="usage-tiles"></div>
+      <div class="card">
+        <div class="card-h"><h2 id="chart-title"></h2>
+          <div class="right"><button id="run-speed" class="btn small" hidden>Test speed now</button>
+          <button class="link" id="toggle-table">Show as table</button></div></div>
+        <div class="legend" id="usage-legend"></div>
+        <div class="chart tall" id="usage-chart"></div>
+        <div class="table-wrap" id="usage-table" hidden></div>
+        <p class="muted small" id="usage-note"></p>
+      </div>
+      <div class="card" id="apps-card" hidden>
+        <div class="card-h"><h2>By app</h2><div class="right"><span class="muted small" id="apps-mode">Estimate</span>
+          <button class="btn small" id="accurate-btn" hidden></button></div></div>
+        <div id="apps-list"></div>
+        <p class="muted small" id="apps-note"></p>
+      </div>
+      <div class="card" id="iface-card" hidden>
+        <h2>By connection</h2>
+        <div id="iface-list"></div>
+      </div>
+    
+      </div>
+      <div id="usage-now" hidden>
+      <div class="title-row"><div class="right"><span class="muted small" id="live-status">Updates every second</span>
+        <button class="btn small" id="live-pause">Pause</button></div></div>
+      <div class="live-grid" id="live-tiles"></div>
+      <div class="grid2">
+        <div class="card"><div class="card-h"><h2>Processor cores</h2><span class="muted small" id="live-cpu-sub"></span></div><div id="live-cores"></div></div>
+        <div class="card"><div class="card-h"><h2>Temperatures</h2><span class="muted small" id="live-fan"></span></div><div id="live-temps"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Programs</h2>
+          <div class="right"><label class="chk small"><input type="checkbox" id="live-mine" checked> Only mine</label>
+          <input type="search" id="live-filter" placeholder="Filter" class="search"></div></div>
+        <div class="table-wrap tall-table"><table class="procs"><thead><tr>
+          <th data-sort="name">Program</th><th data-sort="cpu" class="num">Processor</th><th data-sort="mem" class="num">Memory</th>
+          <th class="num adv-col">ID</th><th></th></tr></thead><tbody id="live-procs"></tbody></table></div>
+        <p class="muted small" id="live-nprocs"></p>
+      </div>
+    
+      </div>
+    </section>
+
+    <!-- TIME -->
+    <section id="v-time" class="view">
+      <h1>Time</h1>
+      <div id="tm"></div>
+    </section>
+
+    <!-- CLEAN-UP -->
+    <section id="v-cleanup" class="view">
+      <h1>Clean-up</h1>
+      <p class="muted">Finds files that are exact copies (same contents, not just the same name) and your biggest files.
+        Nothing is deleted: chosen files go to the Trash, so you can still restore them.</p>
+      <div class="card">
+        <div class="scan-row">
+          <label>Look in <select id="dupe-root">
+            <option value="~">My whole home folder</option><option value="~/Downloads">Downloads</option>
+            <option value="~/Pictures">Pictures</option><option value="~/Videos">Videos</option>
+            <option value="~/Documents">Documents</option><option value="~/Music">Music</option><option value="~/Desktop">Desktop</option>
+          </select></label>
+          <label>Ignore files under <select id="dupe-min">
+            <option value="100000">100 KB</option><option value="1000000" selected>1 MB</option>
+            <option value="10000000">10 MB</option><option value="100000000">100 MB</option></select></label>
+          <label class="adv-only chk"><input type="checkbox" id="dupe-hidden"> Include hidden files</label>
+          <div class="right"><button id="dupe-start" class="btn primary">Find copies</button><button id="dupe-stop" class="btn" hidden>Stop</button></div>
+        </div>
+        <div id="dupe-progress" hidden><div class="meter"><div id="dupe-bar"></div></div><p class="muted small" id="dupe-stage"></p></div>
+      </div>
+      <div class="tiles" id="dupe-tiles"></div>
+      <div class="card" id="dupe-card" hidden>
+        <div class="card-h"><h2>Copies</h2>
+          <div class="right"><button class="link" id="dupe-none">Select none</button><button class="link" id="dupe-auto">Keep oldest, select the rest</button>
+          <button class="btn primary" id="dupe-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small">The oldest copy of each file is kept. You can't select every copy of a file.</p>
+        <div id="dupe-groups"></div>
+      </div>
+      <div class="card" id="cache-card">
+        <div class="card-h"><h2>App caches</h2><div class="right" id="cache-btns"></div></div>
+        <p class="muted small">Temporary files from browsers and apps, cleared with BleachBit. Only caches: never your history,
+          logins, passwords or the Trash. Apps rebuild them as needed.</p>
+        <p id="cache-status"></p>
+      </div>
+      <div class="card" id="sim-card" hidden>
+        <div class="card-h"><h2>Similar photos</h2>
+          <div class="right"><button class="link" id="sim-auto">Keep the best, select the rest</button>
+          <button class="btn primary" id="sim-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small">Same photo saved more than once (resized, edited or re-saved). The sharpest version is listed first.</p>
+        <div id="sim-groups"></div>
+      </div>
+      <div class="card" id="junk-card" hidden>
+        <div class="card-h"><h2>Empty folders and broken shortcuts</h2><button class="btn" id="junk-trash" disabled>Move to Trash</button></div>
+        <div id="junk-list"></div>
+      </div>
+      <div class="card" id="cold-card" hidden>
+        <div class="card-h"><h2>Big files not opened in 6+ months</h2><span class="muted small" id="cold-total"></span></div>
+        <p class="muted small">Tick them, then move them to your other drive or to the Trash.</p>
+        <div class="movebar" data-list="cold"></div>
+        <div id="cold-list"></div>
+      </div>
+      <div class="card" id="big-card" hidden>
+        <div class="card-h"><h2>Biggest files</h2>
+          <div class="right"><button class="btn" id="baobab-btn">See what fills each folder</button>
+          <button class="btn" id="big-trash" disabled>Move to Trash</button></div></div>
+        <p class="muted small" id="big-note"></p>
+        <div class="chips" id="big-chips"></div>
+        <div class="movebar" data-list="big"></div>
+        <div id="big-list"></div>
+      </div>
+    </section>
+
+    <!-- CHECKS -->
+    <section id="v-checks" class="view">
+      <div class="title-row">
+        <h1>Checks</h1>
+        <div class="right">
+          <button id="copy-report" class="btn">Copy report for AI</button>
+          <button id="rerun" class="btn">Run checks again</button>
+          <button id="fix-safe-2" class="btn primary" hidden></button>
+        </div>
+      </div>
+      <p class="muted">Battery, temperature, drive, updates, security and clean-up. Nothing changes unless you press a button.
+        Buttons marked <span class="tag">password</span> ask for your password.</p>
+      <div id="check-groups"></div>
+      <h2 class="section">Hardware: <span id="hw-name"></span></h2>
+      <p class="muted small">The report for AI leaves out serial numbers, your name, network names and addresses.</p>
+      <div class="grid2" id="hw"></div>
+      <div class="card needs-battery" id="power-card">
+        <div class="card-h"><h2>Battery mode</h2><button class="link" id="tlp-report">Full battery report</button></div>
+        <div class="modes" id="modes"></div>
+        <p class="muted small">Uses TLP, a standard open-source power tool. Saver also keeps the computer cooler and quieter.</p>
+        <pre class="report" id="tlp-out" hidden></pre>
+      </div>
+      <div id="drive-details"></div>
+      <div class="card adv-only" id="history-card">
+        <h2>Changes made by Pulse</h2>
+        <ul class="history" id="history"></ul>
+      </div>
+    </section>
+
+    <!-- NETWORK -->
+    <section id="v-network" class="view">
+      <div class="title-row"><h1>Network</h1>
+        <div class="right"><button id="net-scan" class="btn primary">Check who's connected</button></div></div>
+      <p class="muted">Your router and the devices on your home network. Pulse only looks inside your own network.</p>
+      <div class="tiles" id="net-tiles"></div>
+      <div class="card">
+        <div class="card-h"><h2>Devices</h2><span class="muted small" id="net-last"></span></div>
+        <div id="net-devices"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Router</h2><button class="btn small" id="router-open" hidden>Open router settings</button></div>
+        <ul class="plain">
+          <li>The login is on the sticker under the router. Change the Wi-Fi password there if it's still the one printed on the sticker.</li>
+          <li>Data use <i>per device</i> (phones, TV) needs a router that reports it, like a GL.iNet or OpenWrt router. The Huawei doesn't. This computer's own use is in Usage.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Where apps connect (last 7 days)</h2><div class="right" id="osn-btns"></div></div>
+        <p class="muted small" id="osn-text"></p>
+        <div id="conn-list"></div>
+      </div>
+    </section>
+
+    <!-- (network tab continues) -->
+    <!-- SERVER -->
+    <section id="v-server" class="view">
+      <div class="title-row"><h1>Home server</h1><div class="right"><button id="srv-refresh" class="btn">Look again</button></div></div>
+      <p class="muted" id="srv-sub">Your Home Assistant server at a glance: health, quick controls and updates.</p>
+      <div class="card">
+        <div class="card-h"><h2>Status</h2><span class="btns" style="margin:0"><button class="btn small" id="srv-photos" hidden>Photos</button><button class="btn small" id="srv-open" hidden>Open Home Assistant</button></span></div>
+        <div class="srv-status" id="srv-status"></div>
+      </div>
+
+      <div id="srv-connect" class="card banner" hidden>
+        <div style="flex:1">
+          <h2>Connect Pulse to Home Assistant</h2>
+          <p class="muted">In Home Assistant: click your name (bottom left) → <b>Security</b> → <b>Long-lived access tokens</b> → <b>Create token</b>. Copy it and paste it here. It stays on this computer.</p>
+          <div class="form-row"><input type="password" id="srv-token" spellcheck="false" autocomplete="off" placeholder="Paste the key here"><button class="btn primary" id="srv-token-save">Connect</button></div>
+        </div>
+      </div>
+      <div id="srv-error" class="card" hidden></div>
+
+      <div id="srv-body" hidden>
+        <div class="tiles" id="srv-tiles"></div>
+        <div class="card" id="srv-monitor-tip" hidden>
+          <p class="muted" style="margin:0">To see the processor, memory and disk here, add <b>System Monitor</b> in Home Assistant: Settings → Devices &amp; services → Add integration → System Monitor.</p>
+        </div>
+        <div class="card" id="srv-updates-card" hidden>
+          <div class="card-h"><h2>Updates</h2><span class="muted small">Home Assistant makes a backup before big updates</span></div>
+          <div id="srv-updates"></div>
+        </div>
+        <details class="card fold">
+          <summary><h2>Quick controls</h2> <span class="muted small" id="srv-count"></span></summary>
+          <div class="form-row"><input type="search" id="srv-search" class="search" placeholder="Find…" spellcheck="false"></div>
+          <div class="chips" id="srv-kinds" style="margin:10px 0"></div>
+          <div id="srv-controls"></div>
+        </details>
+        <div class="card" id="srv-sensors-card" hidden>
+          <div class="card-h"><h2>Around the house</h2></div>
+          <div class="tiles small-tiles" id="srv-sensors"></div>
+        </div>
+        <div class="card">
+          <h2>Server</h2>
+          <div class="btns">
+            <button class="btn" id="srv-backup" hidden>Make a backup now</button>
+            <button class="btn" id="srv-restart">Restart Home Assistant</button>
+            <button class="link small" id="srv-forget">Disconnect Pulse</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card form">
+        <h2>Addresses</h2>
+        <label class="row form-row"><span>Server</span><input type="text" id="srv-host" spellcheck="false" placeholder="homeassistant.local:8123"></label>
+        <p class="muted small">Usually <code>homeassistant.local:8123</code>. Away from home, use the server's Tailscale name instead (for example <code>homeassistant.tail1234.ts.net:8123</code>).</p>
+        <label class="row form-row"><span>Photos app</span><input type="text" id="srv-photos-url" spellcheck="false" placeholder="optional, e.g. http://immich.local:2283"></label>
+        <p class="muted small">Optional shortcut to a photo or file app (like Immich or Nextcloud) if you set one up later. Home Assistant isn't meant for storing photos and files.</p>
+      </div>
+      <div class="card">
+        <h2>Use it away from home (safely)</h2>
+        <ol class="steps">
+          <li>In Home Assistant: Settings → Add-ons → Add-on store → install <b>Tailscale</b>, start it and sign in.</li>
+          <li>On this computer, install Tailscale (tailscale.com/download/linux) and sign in with the same account.</li>
+          <li>Put the server's Tailscale name in <b>Server</b> above. Don't open ports on your router.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- TOOLBOX -->
+    <section id="v-toolbox" class="view">
+      <div class="title-row"><h1>Toolbox</h1><div class="right"><button id="tb-refresh" class="btn">Look again</button></div></div>
+      <p class="muted">Phones and other things plugged into this computer.</p>
+      <div id="tb-install"></div>
+      <div id="tb-phones"></div>
+      <div class="card" id="kdc-card">
+        <div class="card-h"><h2>Phone without a cable (KDE Connect)</h2><div class="right" id="kdc-btns"></div></div>
+        <p class="muted small">Send files and links, see phone notifications here, ring a lost phone, use the phone as a remote.
+          Works over your home Wi-Fi, nothing goes through the internet.</p>
+        <div id="kdc-body"></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>TV remote (IR)</h2>
+          <ul class="plain">
+            <li>Some phones have an IR blaster (a small black dot on the top edge); many don't.</li>
+            <li>Install an IR remote app from F-Droid (search “IR remote”) and pick your TV or projector brand.</li>
+            <li>Works on anything with an IR remote, in the same room, within about 5–8 m.</li>
+          </ul>
+          <p class="muted small" id="tb-ir"></p>
+        </div>
+        <div class="card"><div class="card-h"><h2>Plugged in (USB)</h2></div><div id="tb-usb"></div></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="v-settings" class="view">
+      <h1>Settings</h1>
+      <div class="card form">
+        <h2>Internet speed tests</h2>
+        <label class="row"><span>Run automatic speed tests</span><input type="checkbox" data-set="speedtest_enabled"></label>
+        <label class="row"><span>How often</span>
+          <select data-set="speedtest_every_hours" data-num>
+            <option value="2">Every 2 hours</option><option value="4">Every 4 hours</option>
+            <option value="6">Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Once a day</option>
+          </select></label>
+        <label class="row"><span>Data per test (max)</span>
+          <select data-set="speedtest_max_mb" data-num>
+            <option value="10">~15 MB (light)</option><option value="40">~60 MB (normal)</option><option value="100">~150 MB (accurate on fast fibre)</option>
+          </select></label>
+        <label class="row needs-battery"><span>Also test when running on battery</span><input type="checkbox" data-set="speedtest_on_battery"></label>
+        <p class="muted small">Tests use Cloudflare's public speed servers (speed.cloudflare.com). They only see your internet address, like any website.</p>
+      </div>
+      <div class="card form needs-charge-limit">
+        <h2>Battery</h2>
+        <label class="row"><span>Stop charging at</span>
+          <select data-set="battery_limit" data-num>
+            <option value="60">60%</option><option value="70">70%</option><option value="75">75%</option>
+            <option value="80">80% (recommended)</option><option value="90">90%</option><option value="100">100% (no limit)</option>
+          </select></label>
+        <div class="row"><span class="muted small">Before a trip, set 100% and press Apply. Set it back afterwards.</span>
+          <button class="btn small" id="apply-limit">Apply <span class="tag">password</span></button></div>
+      </div>
+      <div class="card form">
+        <h2>Home network</h2>
+        <label class="row"><span>Check who's connected every 30 min (only on your home network)</span><input type="checkbox" data-set="lan_autoscan"></label>
+      </div>
+      <div class="card form">
+        <h2>Updates</h2>
+        <div class="row"><span id="upd-text">Pulse</span><span>
+          <button class="btn small" id="upd-check">Check now</button>
+          <button class="btn small primary" id="upd-btn" hidden>Install update</button></span></div>
+        <label class="row"><span>Check for new versions by itself</span><input type="checkbox" data-set="update_check"></label>
+        <p class="muted small">Pulse looks at its GitHub page (github.com/Dr-Pmosh/pulse) every 6 hours and shows a banner when there's a new version.
+          It sends nothing about this computer. Without internet, a <code>pulse-x.y.run</code> file in Downloads works too.</p>
+      </div>
+      <div class="card form">
+        <h2>Data</h2>
+        <label class="row"><span>Keep history for</span>
+          <select data-set="keep_days" data-num>
+            <option value="90">3 months</option><option value="400">13 months</option><option value="800">2 years</option>
+          </select></label>
+        <p class="muted small">Everything Pulse records stays on this computer in <code>~/.local/share/pulse</code>. No accounts, no cloud, no tracking.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="time.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

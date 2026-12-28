@@ -1,0 +1,34 @@
+# Publishes a GitHub release with pulse-<version>.run whenever the version in pulse/__init__.py
+# changes on main. Every installed Pulse sees the release and shows its update banner.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: v
+        run: |
+          V=$(python3 -c 'import re;print(re.search(r"VERSION = \"([0-9.]+)\"", open("pulse/__init__.py").read()).group(1))')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Run tests
+        if: steps.v.outputs.exists == 'false'
+        run: python3 -m unittest discover -s tests
+      - name: Build and publish
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          ./make-run.sh "$V"
+          git log -1 --format=%B > notes.txt
+          gh release create "v$V" "pulse-$V.run" --title "Pulse $V" --notes-file notes.txt --target "$GITHUB_SHA"
