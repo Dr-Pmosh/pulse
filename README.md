@@ -10,7 +10,22 @@ fix. The checks work offline, and nothing it records leaves your laptop unless y
 > **Beta.** Pulse is a personal project and has only been tried on a few laptops. It can change system settings, so make
 > a Timeshift snapshot first. If something breaks, please [open an issue](https://github.com/Dr-Pmosh/pulse/issues).
 
-<!-- Screenshots go here. Use made-up data: no Wi-Fi names, device names, addresses or window titles. -->
+![The Fix it page: Pulse found that the VPN broke name lookups, and offers a Fix it button](docs/images/fix.png)
+
+<details>
+<summary>More screenshots</summary>
+
+**Home**
+
+![The Home page, with internet use, speed, battery, temperature and what needs attention](docs/images/home.png)
+
+**Usage**
+
+![The Usage page, with 30 days of internet use as a bar chart](docs/images/usage.png)
+
+</details>
+
+The screenshots show a made-up laptop with sample data.
 
 ## What it does
 
