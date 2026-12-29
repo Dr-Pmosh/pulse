@@ -30,7 +30,7 @@ You need Linux Mint. Ubuntu and Debian should work too.
 1. Download the newest `.run` file from [Releases](https://github.com/Dr-Pmosh/pulse/releases/latest).
 2. Open a terminal and run this, with the version you downloaded:
 
-       bash ~/Downloads/pulse-1.13.2.run
+       bash ~/Downloads/pulse-1.13.3.run
 
 3. Type your password when it asks. Then open **Pulse** from the menu.
 
@@ -38,10 +38,10 @@ Pulse tells you when there's a new version, and you choose when to install it.
 
 ## Good to know before you install
 
-- **The watchdog is on from the start.** Every 2 minutes it checks your internet and repairs it if it's broken, at most
-  3 times an hour. You can turn it off in **Fix it**.
-- **Pulse asks for your password before other system changes.** Only the watchdog and a daily drive-health reading run
-  by themselves.
+- **The watchdog is off until you turn it on.** Once it's on, it checks your internet every 2 minutes and repairs it if
+  it's broken, at most 3 times an hour. The switch is in **Fix it**.
+- **Pulse asks for your password before other system changes.** Only a daily drive-health reading, and the
+  watchdog if you turn it on, run by themselves.
 - **No account, no analytics.** By default, Pulse checks GitHub for updates every 6 hours and runs a speed test with
   Cloudflare every 6 hours while plugged in. You can turn both off in Settings. The internet checks also contact
   public DNS servers (Cloudflare, Google and Quad9).

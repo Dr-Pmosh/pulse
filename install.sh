@@ -29,8 +29,10 @@ exec /usr/bin/python3 -I /usr/local/libexec/pulse-helper --text fix
 RESCUE
 sudo chmod 755 /usr/local/bin/pulse-rescue
 
-say "Turning on the watchdog (repairs internet/DNS by itself, at most 3 times an hour; off switch in Fix it)"
-if [ ! -f /etc/pulse/watchdog-off ]; then
+# The watchdog changes network settings by itself, so new installs leave it off (switch: Fix it > Watchdog).
+# Where it's already on, updating Pulse keeps it on and refreshes it.
+if [ -f /etc/systemd/system/pulse-watchdog.timer ]; then
+  say "Keeping the watchdog on (repairs internet/DNS by itself; off switch in Fix it)"
   sudo /usr/local/libexec/pulse-helper watchdog_set:on >/dev/null 2>&1 || true
 fi
 
