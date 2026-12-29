@@ -15,7 +15,7 @@ The short version is in the [README](../README.md).
   the home network or Tailscale (SSH); nobody types commands. If the window won't open: `sudo pulse-rescue` in a terminal.
   For internet trouble the problem solver walks the ladder step by step (network, Wi-Fi, router, internet, DNS), spots hotel/cafe
   Wi-Fi login pages, checks Wi-Fi signal and speed against your usual for "slow internet", and tests one website ("is it that
-  site or me?"). The watchdog is **on** after install (off switch in Fix it; reinstalling keeps your choice).
+  site or me?"). The watchdog is **off** until you turn it on in Fix it (updating Pulse keeps your choice).
   **Rescue kit**: put everything on a USB stick (or an offline copy in your home folder): fixes any Linux laptop, even without
   Pulse, and can reinstall Pulse offline. **Fix history**: every laptop logs what broke and what fixed it to Home Assistant's
   Logbook, shown in Fix it for all laptops, plus a health sensor per laptop. **Phone alerts** through the Home Assistant app
