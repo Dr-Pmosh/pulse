@@ -22,6 +22,8 @@ function applyTheme(name) {
   const k = THEMES.some((t) => t[0] === name) ? name : "midnight";
   document.documentElement.dataset.theme = k;
   const box = document.getElementById("themes");
+  const [, label, accent, bg] = THEMES.find((t) => t[0] === k), now = document.getElementById("theme-now");
+  now.style.background = `linear-gradient(135deg, ${bg} 50%, ${accent} 50%)`; now.title = label;
   box.replaceChildren(...THEMES.map(([key, label, accent, bg]) => {
     const b = document.createElement("button");
     b.className = "swatch" + (key === k ? " on" : "");
@@ -34,6 +36,12 @@ function applyTheme(name) {
     });
     return b;
   }));
+}
+
+/* The colour dots stay folded away until you open them. */
+function showThemes(open) {
+  document.getElementById("themes").hidden = !open;
+  document.getElementById("themes-t").setAttribute("aria-expanded", String(!!open));
 }
 
 /* ---------- Time tab ---------- */
