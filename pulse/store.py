@@ -26,6 +26,7 @@ DEFAULTS = {
     "update_check": True,
     "update_skip": "",
     "theme": "midnight",
+    "themes_open": False,
     "track_on": False,
     "track_ignore": "keepassxc, bitwarden, 1password, seahorse",
     "track_themes": ("Video: youtube, netflix, twitch, vlc, celluloid, tiktok, mpv\n"

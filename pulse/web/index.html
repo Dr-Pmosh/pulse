@@ -24,7 +24,10 @@
       <button data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</button>
     </nav>
     <div class="jobs" id="jobs" hidden><div class="jobs-h">Running</div><div id="jobs-list"></div></div>
-    <div class="themes" id="themes" role="group" aria-label="Colours"></div>
+    <div class="theme-box">
+      <button class="theme-t" id="themes-t" aria-expanded="false" aria-controls="themes"><span class="swatch" id="theme-now"></span>Themes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+      <div class="themes" id="themes" role="group" aria-label="Themes" hidden></div>
+    </div>
     <label class="adv"><input type="checkbox" id="advanced"><span class="sw"></span>Advanced</label>
   </aside>
 

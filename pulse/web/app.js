@@ -121,6 +121,7 @@ async function loadSummary() {
   document.body.classList.toggle("advanced", !!state.summary.settings.advanced);
   $("#advanced").checked = !!state.summary.settings.advanced;
   applyTheme(state.summary.settings.theme);
+  showThemes(state.summary.settings.themes_open);
   if (state.summary.machine) adapt(state.summary.machine);
   if (state.view === "home") renderHome();
   if (state.view === "checks") renderChecks();
@@ -690,6 +691,11 @@ $$("[data-set]").forEach((inp) => inp.addEventListener("change", async () => {
   try { state.summary.settings = await api("/api/settings", { [k]: v }); toast("Saved"); } catch (e) { toast(e.message); }
 }));
 $("#apply-limit").addEventListener("click", (e) => runFix(["battery_limit:" + $("[data-set=battery_limit]").value], e.currentTarget));
+$("#themes-t").addEventListener("click", async () => {
+  const open = $("#themes").hidden;
+  showThemes(open);
+  try { state.summary.settings = await api("/api/settings", { themes_open: open }); } catch (err) {}
+});
 $("#advanced").addEventListener("change", async (e) => {
   document.body.classList.toggle("advanced", e.target.checked);
   try { state.summary.settings = await api("/api/settings", { advanced: e.target.checked }); } catch (err) {}
