@@ -6,6 +6,16 @@ const THEMES = [
   ["midnight", "Midnight", "#9b8bff", "#16151c"], ["ocean", "Ocean", "#2fc4d6", "#0e1c29"],
   ["forest", "Forest", "#7fd88a", "#111c16"], ["ember", "Ember", "#ffa04d", "#1e1510"],
   ["synthwave", "Synthwave", "#ff5fb0", "#1c0f28"], ["black", "Black & gold", "#e8c547", "#0d0d0f"],
+  ["grape", "Grape & tomato", "#f23b2f", "#5a1f86"],
+  ["aubergine", "Aubergine & coral", "#ff6b57", "#3f1642"],
+  ["wine", "Wine & magenta", "#e5278c", "#4e0f2b"],
+  ["indigo", "Indigo & hot pink", "#ff5fa8", "#2c1f7a"],
+  ["oxblood", "Oxblood & apricot", "#ff9a5c", "#5b1418"],
+  ["maroon", "Maroon & coral", "#ff6b57", "#6e1130"],
+  ["purple", "Purple & hot pink", "#ff5fa8", "#56208f"],
+  ["blue", "Blue & neon orange", "#ff6416", "#1636a6"],
+  ["lagoon", "Teal & neon orange", "#ff6d1f", "#0b4b55"],
+  ["navy", "Navy & neon yellow", "#dcff2e", "#17226e"],
 ];
 
 function applyTheme(name) {

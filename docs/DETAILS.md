@@ -39,7 +39,7 @@ The short version is in the [README](../README.md).
   nudge when you keep hopping round the same places; and which parts of Pulse you use. Pulse warns you if the phone's data stops arriving. Android phones (LineageOS too) show up
   through ActivityWatch's sync folder. It records window titles, never what you type, and only on this laptop.
   Needs the normal X11 session.
-- **Colours**: six dark themes, picked from the dots at the bottom of the sidebar.
+- **Colours**: sixteen dark themes, picked from the dots at the bottom of the sidebar.
 - **Clean-up**: exact duplicates (parallel, remembers files so re-scans take seconds), similar photos (resized/re-saved), empty folders,
   broken shortcuts, biggest files (ranked against your current biggest file: Huge / Very big / Big); moves chosen ones to the Trash (never every copy).
 - Biggest files and files not opened in 6+ months: tick them, then Move to Trash or Move to another drive (lands in "From laptop", same folders; copied and checked before removal).
