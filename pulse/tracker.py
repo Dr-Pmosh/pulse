@@ -10,6 +10,7 @@ import json
 import os
 import re
 import select
+import sqlite3
 import subprocess
 import threading
 import time
@@ -335,6 +336,7 @@ def main():
     rec = Recorder(con)
     threading.Thread(target=watch_notifications, daemon=True).start()
     settings, checked, locked, watching, asked = store.load_settings(), 0, False, False, 0
+    reopened = time.time()
     nudger, looked = Nudger(), 0
     while True:
         clicks = x.wait(1.0)
@@ -342,7 +344,12 @@ def main():
         if now - checked >= 5:
             settings, checked = store.load_settings(), now
         if not settings["track_on"]:
-            rec.close(now)
+            try:
+                rec.close(now)
+            except sqlite3.OperationalError as e:
+                if not store.drive_full(e):
+                    raise
+                rec.key = rec.row = None
             rec.away = True
             continue
         window, idle = x.window(), x.idle()
@@ -352,7 +359,17 @@ def main():
             asked = now
             locked = screen_locked()
             watching = idle >= IDLE_AFTER - 10 and window is not None and playing(window[0])
-        rec.tick(now, window, clicks, idle, watching, locked, settings["track_ignore"])
+        try:
+            if con.lite and now - reopened >= 60 and not store.drive_full():
+                raise sqlite3.OperationalError("disk is full")  # there's room again: back to the real database
+            rec.tick(now, window, clicks, idle, watching, locked, settings["track_ignore"])
+        except sqlite3.OperationalError as e:
+            if not con.lite and not store.drive_full(e):
+                raise
+            con.close()
+            con, reopened = store.connect(), now
+            rec = Recorder(con)
+            continue
         if settings["track_nudge"] and now - looked >= 3:
             looked = now
             body = nudger.message(con, now)

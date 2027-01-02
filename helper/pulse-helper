@@ -285,6 +285,7 @@ import struct
 import threading
 import time
 
+TS_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}")
 SNAP_DIR = "/var/lib/pulse/snapshots"
 SNAP_INDEX = "/var/lib/pulse/snapshots.json"      # readable list (paths and labels only, no contents)
 WATCH_LOG = "/var/lib/pulse/watchdog.log"
@@ -294,6 +295,14 @@ WATCH_TIMER = "/etc/systemd/system/pulse-watchdog.timer"
 WATCH_PATH = "/etc/systemd/system/pulse-watchdog-now.path"
 REQ_DIR = "/var/lib/pulse/requests"
 RESCUE_MARK = "/etc/pulse/rescue-access"
+RESERVE = "/var/lib/pulse/emergency-space"   # empty file, deleted the moment the drive fills up
+RESERVE_SIZE = 2 * 10 ** 9
+DISK_FULL = 1 * 10 ** 9         # below this, programs start failing: act at once
+DISK_LOW = 10 * 10 ** 9         # below this: tidy up and warn while there's still time
+DISK_ROOMY = 20 * 10 ** 9       # above this, (re)build the emergency space
+TS_CONF = "/etc/timeshift/timeshift.json"
+TS_DIR = "/timeshift/snapshots"  # only exists when snapshots are on the system drive
+TS_APPS = "/var/lib/flatpak"
 RESOLV = "/etc/resolv.conf"
 STUB = "/run/systemd/resolve/stub-resolv.conf"
 TAILSCALE_DNS = "100.100.100.100"
@@ -533,6 +542,57 @@ def _diag_network():
     return out, facts
 
 
+def ts_snapshots():
+    """Names of Timeshift snapshots kept on the system drive, oldest first."""
+    try:
+        return sorted(n for n in os.listdir(TS_DIR) if TS_NAME.fullmatch(n))
+    except OSError:
+        return []
+
+
+def ts_config():
+    try:
+        with open(TS_CONF) as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ts_bulky():
+    """Big things Timeshift copies for nothing: apps that can be downloaded again, and extra swap files."""
+    skipped = ts_config().get("exclude") or []
+    out = [TS_APPS + "/**"] if os.path.isdir(TS_APPS) else []
+    for l in readf("/proc/swaps").splitlines()[1:]:
+        f = l.split()
+        if len(f) > 1 and f[1] == "file" and f[0] != "/swapfile":  # Timeshift skips only /swapfile by itself
+            out.append(f[0])
+    return [p for p in out if p not in skipped]
+
+
+def diag_timeshift():
+    snaps = ts_snapshots()
+    if not snaps:
+        return []
+    out, free = [], free_bytes()
+    if free < DISK_LOW and len(snaps) > 1:
+        out.append(R("ts-space", "Disk", "warn", f"{len(snaps)} Timeshift snapshots are on this same drive",
+                     "Deleting the oldest one frees space; the newest always stays.", "timeshift_drop_oldest", "Delete the oldest",
+                     f"Deletes the snapshot from {snaps[0][:10]} for good. Your own files aren't affected."))
+    if ts_bulky():
+        out.append(R("ts-bulky", "Disk", "warn" if free < DISK_ROOMY else "info", "Timeshift copies things it doesn't need to",
+                     "It saves Flatpak apps or swap files in its snapshots; apps can simply be downloaded again.",
+                     "timeshift_slim", "Skip them from now on",
+                     "Changes the Timeshift setting for future snapshots (backed up first). Older snapshots keep their copy until deleted."))
+    return out
+
+
+def free_bytes():
+    """What normal programs can still use."""
+    st = os.statvfs("/")
+    return st.f_bavail * st.f_frsize
+
+
 def diag_system():
     out = []
     # disk
@@ -544,14 +604,16 @@ def diag_system():
         pct = 100 * free / total if total else 100
         gb = free / 1e9
         if gb < 1 or pct < 3:
-            out.append(R("disk" + mount, "Disk", "bad", f"{label} is full ({gb:.1f} GB free)",
-                         "Programs and updates fail when the drive is full.", "free_space", "Free space safely",
-                         "Clears downloaded update files and old system logs. Your own files are never touched."))
-        elif gb < 5 or pct < 8:
+            out.append(R("disk" + mount, "Disk", "bad", f"{label} is {'full' if gb < 1 else 'almost full'} ({gb:.1f} GB free)",
+                         "Programs and updates fail when the drive is full.", "make_room", "Make room now",
+                         "Clears update downloads and old logs, and if that isn't enough releases Pulse's emergency space and "
+                         "the system's reserved space. Your own files are never touched."))
+        elif gb < 10 or pct < 8:
             out.append(R("disk" + mount, "Disk", "warn", f"{label} is nearly full ({gb:.1f} GB free)", "",
                          "free_space", "Free space safely", "Clears downloaded update files and old system logs only."))
         else:
             out.append(R("disk" + mount, "Disk", "ok", f"{label}: {gb:.0f} GB free"))
+    out.extend(diag_timeshift())
     # memory + swap
     mi = {l.split(":")[0]: int(l.split()[1]) for l in readf("/proc/meminfo").splitlines() if l.split()[1:2] and l.split()[1].isdigit()}
     avail, total = mi.get("MemAvailable", 0), mi.get("MemTotal", 1)
@@ -814,6 +876,133 @@ def a_free_space(_):
     return True, f"Freed {max(freed, 0) / 1e9:.1f} GB (update downloads, old logs). Your files weren't touched."
 
 
+def reserve_make():
+    """Set 2 GB aside while there's plenty, so there's always something to give back in an emergency."""
+    if os.path.exists(RESERVE) or free_bytes() < DISK_ROOMY:
+        return False
+    os.makedirs(os.path.dirname(RESERVE), exist_ok=True)
+    if ts_config():  # keep it out of the snapshots, or it would be copied there
+        ts_skip([RESERVE])
+    try:
+        fd = os.open(RESERVE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.posix_fallocate(fd, 0, RESERVE_SIZE)
+        finally:
+            os.close(fd)
+        return True
+    except OSError:
+        reserve_release()
+        return False
+
+
+def reserve_release():
+    try:
+        size = os.stat(RESERVE).st_blocks * 512
+        os.remove(RESERVE)
+        return size
+    except OSError:
+        return 0
+
+
+def release_reserved_blocks():
+    """ext4 keeps 5% that only root may use. 1% is plenty on a big drive; the rest goes back to your programs."""
+    st = os.statvfs("/")
+    if not st.f_blocks or (st.f_bfree - st.f_bavail) / st.f_blocks < 0.015:
+        return False
+    rc, so = out_of(["findmnt", "-no", "SOURCE,FSTYPE", "/"])
+    f = so.split()
+    if rc != 0 or len(f) != 2 or f[1] not in ("ext2", "ext3", "ext4") or not f[0].startswith("/dev/"):
+        return False
+    return run(["tune2fs", "-m", "1", f[0]], timeout=60)[0]
+
+
+def make_room(target=2 * DISK_FULL):
+    """Get a full drive working again without touching anyone's files. Returns the steps that helped."""
+    steps, before = [], free_bytes()
+    if before < DISK_FULL and reserve_release():  # first: instant, and the later steps need some room to work
+        steps.append("released the emergency space")
+    a_free_space("")
+    steps.append("cleared update downloads and old logs")
+    if free_bytes() < target and release_reserved_blocks():
+        steps.append("released space the system kept in reserve")
+    return steps, max(free_bytes() - before, 0)
+
+
+def a_make_room(_):
+    steps, freed = make_room()
+    left = free_bytes()
+    msg = f"Freed {freed / 1e9:.1f} GB ({', '.join(steps)}). {left / 1e9:.1f} GB free now."
+    if left < DISK_LOW:
+        msg += " To stop it filling up again, move or delete big files in Clean-up."
+    return left >= DISK_FULL, msg
+
+
+def ts_skip(paths):
+    cfg = ts_config()
+    ex = cfg.get("exclude")
+    if not isinstance(ex, list):
+        return False
+    new = [p for p in paths if p not in ex]
+    if not new:
+        return True
+    snapshot("Timeshift: skip " + ", ".join(new), [TS_CONF])
+    cfg["exclude"] = ex + new
+    mode = os.stat(TS_CONF).st_mode & 0o7777
+    with open(TS_CONF + ".pulse", "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.chmod(TS_CONF + ".pulse", mode)
+    os.replace(TS_CONF + ".pulse", TS_CONF)
+    return True
+
+
+def a_timeshift_slim(_):
+    todo = ts_bulky()
+    if not todo:
+        return True, "Timeshift already skips them"
+    if not ts_skip(todo):
+        return False, "Couldn't read Timeshift's settings. Open Timeshift once, then try again."
+    return True, "Future Timeshift snapshots skip " + ", ".join(todo) + ". The space comes back as older snapshots are deleted."
+
+
+def a_timeshift_drop_oldest(_):
+    snaps = ts_snapshots()
+    if len(snaps) < 2:
+        return False, "Only one snapshot is left; Pulse keeps that one"
+    if not have("timeshift") or out_of(["pgrep", "-x", "timeshift"])[1].strip():
+        return False, "Timeshift is busy or missing. Try again in a few minutes."
+    before = free_bytes()
+    ok, out = run(["timeshift", "--delete", "--snapshot", snaps[0], "--scripted"], timeout=850)
+    if not ok or snaps[0] in ts_snapshots():
+        return False, out or "Timeshift couldn't delete it"
+    return True, f"Deleted the snapshot from {snaps[0][:10]}: {max(free_bytes() - before, 0) / 1e9:.1f} GB freed"
+
+
+def disk_guard(st, now):
+    """Watchdog part: act before a full drive breaks everything, and dig it out if it happens anyway."""
+    free = free_bytes()
+    d = st.setdefault("disk", {})
+    if free < DISK_FULL:
+        if d.get("level") != "full" or now - d.get("acted", 0) > 1800:  # still full after trying? don't hammer it
+            steps, freed = make_room()
+            left = free_bytes()
+            d["acted"] = now
+            _wlog("repaired" if left >= DISK_FULL else "failed",
+                  f"The drive was full → {', '.join(steps)}; {left / 1e9:.1f} GB free now. Move or delete big files soon.")
+        d["level"] = "full" if free_bytes() < DISK_FULL else "low"
+    elif free < DISK_LOW:
+        if d.get("level") not in ("low", "full") or now - d.get("acted", 0) > 86400:
+            a_free_space("")
+            d["acted"] = now
+            _wlog("problem", f"The drive is nearly full: {free_bytes() / 1e9:.1f} GB free. Move or delete big files in Clean-up.")
+        d["level"] = "low"
+    else:
+        if d.get("level") in ("low", "full"):
+            _wlog("ok", f"The drive has room again ({free / 1e9:.0f} GB free)")
+        d["level"] = "ok"
+        reserve_make()
+    d["free"] = free_bytes()
+
+
 def a_repair_packages(_):
     if out_of(["pgrep", "-x", "apt|apt-get|dpkg|unattended-upgr|aptd"])[1].strip():
         return False, "Updates are still running. Wait for them to finish, then try again."
@@ -893,13 +1082,18 @@ def _wlog(event, detail):
 
 
 def a_watchdog(_):
-    """Runs every 2 minutes (timer). Repairs network/DNS when they break; max 3 repairs an hour."""
+    """Runs every 2 minutes (timer). Keeps the drive from filling up, and repairs network/DNS when they
+    break; max 3 network repairs an hour."""
     try:
         with open(WATCH_STATE) as f:
             st = json.load(f)
     except (OSError, ValueError):
         st = {"repairs": [], "was_ok": True}
     now = time.time()
+    try:  # first: nothing else can be saved on a full drive
+        disk_guard(st, now)
+    except Exception as e:
+        print(f"disk guard: {e}", file=sys.stderr)
     st["repairs"] = [t for t in st["repairs"] if now - t < 3600]
     net, facts = diag_network()
     bad = [i for i in net if i["level"] == "bad"]
@@ -924,9 +1118,12 @@ def a_watchdog(_):
         _wlog("repaired" if ok else "failed", f"{step['title']} → {msg}")
         st["was_ok"] = ok
     st["last"] = {"ts": int(now), "ok": bool(st["was_ok"]), "title": "Internet works" if st["was_ok"] else bad[0]["title"]}
-    with open(WATCH_STATE, "w") as f:
+    if (st.get("disk") or {}).get("level") in ("full", "low"):
+        st["last"].update(ok=False, title=f"The drive is nearly full ({st['disk']['free'] / 1e9:.1f} GB free)")
+    with open(WATCH_STATE + ".tmp", "w") as f:
         json.dump(st, f)
-    os.chmod(WATCH_STATE, 0o644)
+    os.chmod(WATCH_STATE + ".tmp", 0o644)
+    os.replace(WATCH_STATE + ".tmp", WATCH_STATE)
     return True, "checked"
 
 
@@ -937,6 +1134,7 @@ def a_watchdog_set(arg):
             if os.path.exists(f):
                 os.remove(f)
         run(["systemctl", "daemon-reload"])
+        reserve_release()
         os.makedirs("/etc/pulse", exist_ok=True)
         write("/etc/pulse/watchdog-off", "turned off in Pulse\n")  # reinstalling keeps it off
         _wlog("off", "Watchdog turned off")
@@ -949,7 +1147,7 @@ def a_watchdog_set(arg):
     os.chmod(REQ_DIR, 0o755)
     write(WATCH_PATH, "[Unit]\nDescription=Pulse watchdog: run now when asked (phone page)\n\n"
                       f"[Path]\nPathChanged={REQ_DIR}/fix-now\nUnit=pulse-watchdog.service\n\n[Install]\nWantedBy=paths.target\n")
-    write(WATCH_SERVICE, "[Unit]\nDescription=Pulse watchdog: repair internet/DNS if it breaks\nAfter=network.target\n\n"
+    write(WATCH_SERVICE, "[Unit]\nDescription=Pulse watchdog: repair internet/DNS and a full drive\nAfter=network.target\n\n"
                          "[Service]\nType=oneshot\nNice=10\nExecStart=/usr/local/libexec/pulse-helper watchdog\n")
     write(WATCH_TIMER, "[Unit]\nDescription=Pulse watchdog every 2 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n"
                        "AccuracySec=30s\n\n[Install]\nWantedBy=timers.target\n")
@@ -958,7 +1156,7 @@ def a_watchdog_set(arg):
     run(["systemctl", "enable", "--now", "pulse-watchdog-now.path"])
     if ok:
         _wlog("on", "Watchdog turned on")
-    return ok, "Watchdog is on: it checks every 2 minutes and repairs internet/DNS by itself" if ok else out
+    return ok, "Watchdog is on: it checks every 2 minutes and repairs internet/DNS and a full drive by itself" if ok else out
 
 
 # ------------------------------------------------------------------ peer rescue access
@@ -1067,6 +1265,9 @@ ACTIONS = {
     "flush_dns": a_flush_dns,
     "sync_time": a_sync_time,
     "free_space": a_free_space,
+    "make_room": a_make_room,
+    "timeshift_slim": a_timeshift_slim,
+    "timeshift_drop_oldest": a_timeshift_drop_oldest,
     "repair_packages": a_repair_packages,
     "restart_unit": a_restart_unit,
     "bluetooth_on": a_bluetooth_on,

@@ -1,14 +1,30 @@
 """Background collector. Wakes once a minute, writes one small row, goes back to sleep.
 
-Runs as a systemd *user* service at very low priority. No pop-ups, no notifications.
+Runs as a systemd *user* service at very low priority. No pop-ups, with one exception: a drive about to fill up.
 """
 import os
+import sqlite3
 import threading
 import time
 
-from . import appnet, fixer, network, rollup, sensors, speedtest, store
+from . import appnet, fixer, network, rollup, sensors, speedtest, store, tracker
 
 INTERVAL = 60
+LOW_SPACE = 10 * 10 ** 9
+WARN_AGAIN = 6 * 3600
+_warned = [0, 0]  # when, and how much was free
+
+
+def space_warning(free, now):
+    """The one pop-up the recorder may show: (title, text) when the drive is about to fill up, else None."""
+    if free is None or free >= LOW_SPACE:
+        return None
+    worse = free < _warned[1] / 2
+    if now - _warned[0] < WARN_AGAIN and not worse:
+        return None
+    _warned[:] = [now, free]
+    return (f"Your drive is almost full: {free / 1e9:.1f} GB left",
+            "Programs stop working when it runs out. Open \"Fix my laptop\" from the menu to make room.")
 
 
 def record_speedtest(con, res):
@@ -55,7 +71,20 @@ def main():
         os.nice(19)
     except OSError:
         pass
-    con = store.connect()
+    while True:  # a full drive must not stop the recorder: wait in memory, then carry on
+        con = store.connect()
+        try:
+            record(con)
+        except sqlite3.OperationalError as e:
+            if not con.lite and not store.drive_full(e):
+                raise
+            time.sleep(5)
+        finally:
+            con.close()
+
+
+def record(con):
+    """Record until something fails, or until the drive has room again after running from memory."""
     prev_net = sensors.net_counters()
     prev_cpu = sensors.cpu_times()
     prev_thr = sensors.throttle_count()
@@ -70,6 +99,15 @@ def main():
     while True:
         now = int(time.time())
         settings = store.load_settings()
+        warning = space_warning(sensors.disk_usage("/")[2], now)
+        if warning:
+            try:
+                tracker.notify(*warning)
+            except Exception:
+                pass
+        if con.lite and not store.drive_full():
+            store.forget_memory_copy()
+            return
 
         net = sensors.net_counters()
         rx = tx = 0
