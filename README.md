@@ -54,7 +54,9 @@ Pulse tells you when there's a new version, and you choose when to install it.
 ## Good to know before you install
 
 - **The watchdog is off until you turn it on.** Once it's on, it checks your internet every 2 minutes and repairs it if
-  it's broken, at most 3 times an hour. The switch is in **Fix it**.
+  it's broken, at most 3 times an hour. It also sets 2 GB of drive space aside and, if the drive fills up, gives that back,
+  clears update downloads and old logs, and releases space the system reserves. It never deletes your files.
+  The switch is in **Fix it**.
 - **Pulse asks for your password before other system changes.** Only a daily drive-health reading, and the
   watchdog if you turn it on, run by themselves.
 - **No account, no analytics.** By default, Pulse checks GitHub for updates every 6 hours and runs a speed test with

@@ -118,6 +118,7 @@ async function loadSummary() {
   try {
     state.summary = await api("/api/summary");
   } catch (e) { toast("Couldn't reach Pulse: " + e.message); return; }
+  $("#full-banner").hidden = !state.summary.lite;
   document.body.classList.toggle("advanced", !!state.summary.settings.advanced);
   $("#advanced").checked = !!state.summary.settings.advanced;
   applyTheme(state.summary.settings.theme);
@@ -293,7 +294,7 @@ async function runFix(actions, btn, quiet) {
   const label = btn.innerHTML; // our own static markup
   btn.disabled = true;
   refreshJobs(500);
-  if (actions.some((a) => !a.startsWith("open:") && !a.startsWith("terminal:") && a !== "clear_thumbnails" && a !== "restart_sound")) toast("Enter your password in the window that appears…", 6000);
+  if (actions.some((a) => !a.startsWith("open:") && !a.startsWith("terminal:") && a !== "clear_thumbnails" && !["restart_sound", "empty_trash"].includes(a))) toast("Enter your password in the window that appears…", 6000);
   let res = [];
   try {
     res = await api("/api/fix", { actions });
@@ -1456,7 +1457,7 @@ const FX_SYMPTOMS = [["internet", "No internet"], ["slownet", "Slow internet"], 
   ["frozen", "Program frozen"]];
 const fx = { diag: null, symptom: null, loading: false };
 const AUTO = ["restart_network", "wifi_on", "fix_dns", "fix_vpn_dns"];
-const NO_PASSWORD = ["open_login", "restart_sound"];
+const NO_PASSWORD = ["open_login", "restart_sound", "empty_trash"];
 
 function fxRow(i) {
   const li = el("li", { class: "finding" }, icon(i.level), el("div", { class: "t", text: i.title }));
@@ -1465,7 +1466,10 @@ function fxRow(i) {
   if (i.fix && i.level !== "ok") {
     const pw = !NO_PASSWORD.includes(i.fix);
     const b = el("button", { class: "btn small act" }, i.fix_label || "Fix", pw ? " " : "", pw ? el("span", { class: "tag", text: "password" }) : null);
-    b.addEventListener("click", async () => { await runFix([i.fix], b); loadFix(true); });
+    b.addEventListener("click", async () => {
+      if (i.fix === "timeshift_drop_oldest" && !confirm("Delete the oldest Timeshift snapshot for good? Newer snapshots stay.")) return;
+      await runFix([i.fix], b); loadFix(true);
+    });
     li.append(b);
   }
   return li;
@@ -1505,6 +1509,7 @@ function renderDiag() {
   }
 }
 $("#fx-check").addEventListener("click", () => loadFix(true));
+$("#full-b-go").addEventListener("click", async (e) => { await runFix(["make_room"], e.currentTarget); await loadSummary(); if (state.view === "fix") loadFix(true); });
 $("#fx-auto").addEventListener("click", async (e) => { await runFix(["auto_fix"], e.currentTarget); loadFix(true); });
 
 async function fxSolve(symptom) {
@@ -1545,7 +1550,10 @@ async function fxSolve(symptom) {
     kids.push(el("ol", { class: "steps" }, ...g.steps.map((t) => el("li", { text: t }))));
     const btns = g.fixes.map((f) => {
       const b = el("button", { class: "btn small" }, f.label, f.root ? " " : "", f.root ? el("span", { class: "tag", text: "password" }) : null);
-      b.addEventListener("click", async () => { await runFix([f.action], b); loadFix(true); });
+      b.addEventListener("click", async () => {
+        if (f.action === "empty_trash" && !confirm("Delete everything in the Trash for good? This can't be undone.")) return;
+        await runFix([f.action], b); loadFix(true);
+      });
       return b;
     });
     if (g.go) btns.push(el("button", { class: "btn small", onclick: () => go(g.go) }, "Open " + ({ live: "Usage", history: "Usage", cleanup: "Clean-up" }[g.go] || g.go[0].toUpperCase() + g.go.slice(1))));
@@ -1749,6 +1757,7 @@ $("#upd-b-later").addEventListener("click", () => {
   $("#upd-banner").hidden = true;
 });
 $("#upd-b-notes").addEventListener("click", () => toast(upd.d.update.notes, 15000));
+$("#open-github").addEventListener("click", (e) => runFix(["open:github"], e.currentTarget));
 $("#upd-check").addEventListener("click", async (e) => {
   e.currentTarget.disabled = true;
   try { const d = await api("/api/update/check", {}); showUpdate(d); toast(d.update ? `Pulse ${d.update.version} is available` : d.error ? "Couldn't reach GitHub" : "Pulse is up to date"); }

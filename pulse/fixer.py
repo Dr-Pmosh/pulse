@@ -25,13 +25,14 @@ HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$|^[0-9a-
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
 # Root actions the window may ask for (the helper re-checks everything itself).
-ROOT_ACTIONS = re.compile(r"restart_network|wifi_on|fix_dns|fix_vpn_dns|flush_dns|sync_time|free_space|repair_packages|"
-                          r"bluetooth_on|restart_printing|auto_fix|install_ai_tools|watchdog_set:(on|off)|"
+ROOT_ACTIONS = re.compile(r"restart_network|wifi_on|fix_dns|fix_vpn_dns|flush_dns|sync_time|free_space|make_room|"
+                          r"timeshift_slim|timeshift_drop_oldest|repair_packages|bluetooth_on|restart_printing|auto_fix|install_ai_tools|watchdog_set:(on|off)|"
                           r"rescue_access:(on|off)|undo:[0-9]{8}-[0-9]{6}-[0-9]{3}|restart_unit:[A-Za-z0-9@._-]+\.service")
-USER_FIXES = {"restart_sound", "open_login"}
+USER_FIXES = {"restart_sound", "open_login", "empty_trash"}
 
 LABELS = {"restart_network": "Restarting the network", "wifi_on": "Turning Wi-Fi on", "fix_dns": "Repairing DNS",
-          "fix_vpn_dns": "Repairing VPN DNS", "free_space": "Freeing space", "repair_packages": "Repairing updates",
+          "fix_vpn_dns": "Repairing VPN DNS", "free_space": "Freeing space", "make_room": "Making room",
+          "timeshift_slim": "Changing Timeshift", "timeshift_drop_oldest": "Deleting the oldest snapshot", "repair_packages": "Repairing updates",
           "auto_fix": "Fixing the internet", "undo": "Undoing a change", "rescue_access": "Changing rescue access",
           "watchdog_set": "Changing the watchdog", "install_ai_tools": "Installing AI tools"}
 
@@ -105,6 +106,9 @@ def user_fix(action):
             return True, "Opened the browser: accept the Wi-Fi's terms on the page that appears"
         except OSError:
             return False, "Open any website in your browser to get the login page"
+    if action == "empty_trash":
+        rc, _, err = _sh(["gio", "trash", "--empty"], timeout=300)
+        return rc == 0, "Trash emptied" if rc == 0 else (err.strip() or "Couldn't empty the Trash")[:200]
     if action == "restart_sound":
         units = [u for u in ("pipewire", "pipewire-pulse", "wireplumber") if _sh(["systemctl", "--user", "cat", u])[0] == 0]
         if not units:
@@ -230,9 +234,11 @@ SYMPTOMS = {
                        "Many browser tabs use a lot of memory; close the ones you don't need.",
                        "Hot laptop? Check Usage for temperature; dust in the fan slows everything down.",
                        "Restart once if it's been on for weeks."], "go": "usage"},
-    "disk": {"name": "Disk full / 'no space left'", "areas": ["Disk"], "fixes": [["free_space", "Free space safely", True]],
+    "disk": {"name": "Disk full / 'no space left'", "areas": ["Disk"], "fixes": [["make_room", "Make room now", True],
+             ["empty_trash", "Empty the Trash for good", False]],
              "steps": ["Clean-up shows your biggest files and duplicates; move them to the Trash or another drive.",
-                       "Empty the Trash afterwards to actually free the space."], "go": "cleanup"},
+                       "Moving files to the Trash frees nothing until you empty it.",
+                       "Full of Timeshift snapshots? If there are several, the list above offers to delete the oldest."], "go": "cleanup"},
     "updates": {"name": "Updates are stuck or failing", "areas": ["Updates", "Disk", "Internet"],
                 "fixes": [["repair_packages", "Finish and repair updates", True]],
                 "steps": ["Never switch off while updates install; wait for them to finish.",
@@ -460,8 +466,8 @@ def make_kit(dest):
 
 # ------------------------------------------------------------------ fix history on the home server + phone alerts
 WATCH_STATE = "/var/lib/pulse/watchdog-state.json"
-FIX_ACTIONS = re.compile(r"^(restart_network|wifi_on|fix_dns|fix_vpn_dns|flush_dns|sync_time|free_space|repair_packages|"
-                         r"bluetooth_on|restart_printing|auto_fix|restart_unit|undo|rescue_)")
+FIX_ACTIONS = re.compile(r"^(restart_network|wifi_on|fix_dns|fix_vpn_dns|flush_dns|sync_time|free_space|make_room|timeshift_|"
+                         r"repair_packages|bluetooth_on|restart_printing|auto_fix|restart_unit|undo|rescue_)")
 ALERT_EVENTS = {"repaired", "failed", "paused", "problem"}
 
 

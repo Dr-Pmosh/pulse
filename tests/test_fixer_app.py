@@ -83,6 +83,19 @@ class SolverTests(unittest.TestCase):
         self.assertIn("speed", r["extra"])
 
 
+class GitHubButton(unittest.TestCase):
+    def test_opens_only_the_pulse_page(self):
+        from pulse import app
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(store, "DB_PATH", os.path.join(tmp, "p.db")), \
+                mock.patch.object(app.subprocess, "Popen") as popen, mock.patch.object(app, "refresh_checks"):
+            con = store.connect()
+            res = app.run_fixes(con, ["open:github", "open:https://example.com"])
+            con.close()
+        self.assertEqual([r["ok"] for r in res], [True, False])
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args[0][0], ["xdg-open", "https://github.com/Dr-Pmosh/pulse"])
+
+
 class KitTests(unittest.TestCase):
     def test_kit_is_complete_and_only_goes_to_listed_drives(self):
         src = tempfile.mkdtemp()

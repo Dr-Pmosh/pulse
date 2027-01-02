@@ -10,6 +10,7 @@ import os
 import re
 import platform
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -28,6 +29,7 @@ LAST_HIT = [time.time()]
 CHECK_LOCK = threading.Lock()
 
 USER_ACTIONS = {
+    "open:github": ["xdg-open", f"https://github.com/{updater.REPO}"],
     "open:mintupdate": ["mintupdate"],
     "open:baobab": ["baobab", "/"],
     "open:baobab-home": ["baobab", os.path.expanduser("~")],
@@ -260,6 +262,7 @@ def summary(con):
         "speed": dict(zip(("ts", "down", "up", "ping", "error"), sp)) if sp else None,
         "findings": f,
         "checking": CHECK_LOCK.locked(),
+        "lite": con.lite or store.drive_full(),
         "settings": store.load_settings(),
         "machine": sensors.machine(),
         "ack": store.kv_get(con, "ack", {}),
@@ -329,6 +332,7 @@ def run_fixes(con, actions):
     known.setdefault("smart", {"action": "smart", "root": True})
     for a in ("install_phone_tools", "install_kdeconnect", "install_bleachbit", "install_opensnitch", "opensnitch_on", "opensnitch_off"):
         known.setdefault(a, {"action": a, "root": True})
+    known.setdefault("open:github", {"action": "open:github", "root": False})
     known.setdefault("open:baobab-home", {"action": "open:baobab-home", "root": False})
     for a, root in (("apt_clean", True), ("vacuum_journal", True), ("clear_thumbnails", False)):  # Home's "Clean now"
         known.setdefault(a, {"action": a, "root": root})
@@ -708,6 +712,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 return self._send(200, store.save_settings(body))
             return self._send(404, {"error": "not found"})
+        except (sqlite3.OperationalError, OSError) as e:
+            if not store.drive_full(e):
+                raise
+            return self._send(507, {"error": "The drive is full, so that couldn't be saved. Open Fix it and press Make room now."})
         finally:
             con.close()
 
@@ -735,7 +743,10 @@ def open_window(url):
         win.set_icon_from_file(os.path.join(WEB, "png", "256.png"))
     except Exception:
         win.set_icon_name("pulse-laptop-dashboard")
-    view = WebKit2.WebView()
+    if store.drive_full():  # keep the window's own files in memory
+        view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+    else:
+        view = WebKit2.WebView()
     try:
         from gi.repository import Gdk
         view.set_background_color(Gdk.RGBA(0.06, 0.07, 0.07, 1))  # no white flash on open
@@ -757,7 +768,7 @@ def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--cleanup":  # from Nemo's right-click "Find duplicates here"
         from urllib.parse import quote
         url += "&scan=" + quote(sys.argv[2])
-    if "--fix" in sys.argv[1:]:  # the "Fix my laptop" launcher opens straight on the Fix it tab
+    if "--fix" in sys.argv[1:] or store.drive_full():  # "Fix my laptop", or a full drive: straight to Fix it
         url += "&view=fix"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if os.environ.get("PULSE_NO_WINDOW"):

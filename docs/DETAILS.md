@@ -23,6 +23,12 @@ The short version is in the [README](../README.md).
   account gets in) with "Fix the internet now", or SSH from Termius/JuiceSSH and type `sudo pulse-rescue`.
 - **Home**: what needs attention, one **Updates** card (computer, firmware, home server) and **Clean now** (update
   downloads, old logs, picture previews, app caches).
+- **Full drive**: the watchdog also looks after the drive. While there's plenty of room it sets 2 GB aside. Below 10 GB free it
+  clears update downloads and old logs and warns you; below 1 GB it gives those 2 GB back at once and releases most of the
+  space ext4 reserves for the system. It never deletes your files or snapshots by itself. Pulse still opens on a
+  completely full drive: it works from memory, goes straight to **Fix it** and offers **Make room now**. Timeshift
+  snapshots on the same drive are pointed out, with buttons to skip Flatpak apps and to delete the oldest (never the last one).
+  The automatic part needs the watchdog switched on; the pop-up warning and the buttons don't.
 - **Usage**: internet use (per minute / hour / day / month, any period), internet speed history,
   internet use per app (estimate, or exact with NetHogs), speed tests with several connections, jitter and lag-when-busy, temperature, battery, power use, processor, memory and disk, as graphs or tables.
   **Right now**, every second: each processor core, temperatures, fan, memory, drive and internet speed, graphics, power; program list with End.
@@ -39,6 +45,7 @@ The short version is in the [README](../README.md).
   nudge when you keep hopping round the same places; and which parts of Pulse you use. Pulse warns you if the phone's data stops arriving. Android phones (LineageOS too) show up
   through ActivityWatch's sync folder. It records window titles, never what you type, and only on this laptop.
   Needs the normal X11 session.
+- **GitHub** (bottom left): opens Pulse's page on GitHub in your browser.
 - **Colours**: sixteen dark themes. Open **Themes** at the bottom of the sidebar to pick one.
 - **Clean-up**: exact duplicates (parallel, remembers files so re-scans take seconds), similar photos (resized/re-saved), empty folders,
   broken shortcuts, biggest files (ranked against your current biggest file: Huge / Very big / Big); moves chosen ones to the Trash (never every copy).

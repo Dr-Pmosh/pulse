@@ -384,6 +384,7 @@ ul.hist li { display: flex; align-items: center; gap: 6px; list-style: none; mar
 .theme-t .swatch { width: 18px; height: 18px; margin: 0 7px; flex: none; }
 .theme-t svg { width: 18px; height: 18px; margin-left: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
   stroke-linejoin: round; transition: transform .15s; }
+#open-github svg { margin: 0 7px; flex: none; }
 .theme-t[aria-expanded="true"] svg { transform: rotate(180deg); }
 .themes { display: flex; flex-wrap: wrap; gap: 7px; padding: 6px 10px 8px; }
 @media (max-width: 860px) {

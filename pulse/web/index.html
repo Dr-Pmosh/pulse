@@ -27,6 +27,7 @@
     <div class="theme-box">
       <button class="theme-t" id="themes-t" aria-expanded="false" aria-controls="themes"><span class="swatch" id="theme-now"></span>Themes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
       <div class="themes" id="themes" role="group" aria-label="Themes" hidden></div>
+      <button class="theme-t" id="open-github" title="Open Pulse's page on GitHub in your browser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.5 1.4-4.5-2.3-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>GitHub</button>
     </div>
     <label class="adv"><input type="checkbox" id="advanced"><span class="sw"></span>Advanced</label>
   </aside>
@@ -38,6 +39,11 @@
       <button class="link small" id="upd-b-notes" hidden>What's new</button>
       <button class="btn primary small" id="upd-b-go">Update now <span class="tag">password</span></button>
       <button class="link small" id="upd-b-later">Later</button>
+    </div>
+    <div id="full-banner" class="upd-banner" role="alert" hidden>
+      <div class="upd-b-text"><strong>Your drive is full</strong>
+        <span class="muted small">Pulse is running from memory, so it still works. Anything recorded now is kept only until there's room again.</span></div>
+      <button class="btn primary small" id="full-b-go">Make room now <span class="tag">password</span></button>
     </div>
     <!-- HOME -->
     <section id="v-home" class="view on">
@@ -111,7 +117,7 @@
       <div class="grid2">
         <div class="card">
           <div class="card-h"><h2>Watchdog</h2><span id="fx-wd-state" class="muted"></span></div>
-          <p class="muted small" style="margin-top:0">Checks every 2 minutes in the background and repairs the internet and DNS by itself (at most 3 times an hour). Everything it does is listed here.</p>
+          <p class="muted small" style="margin-top:0">Checks every 2 minutes in the background and repairs the internet and DNS by itself (at most 3 times an hour). Also sets 2 GB aside and makes room if the drive fills up, without touching your files. Everything it does is listed here.</p>
           <div class="btns" style="margin-top:0"><button class="btn small" id="fx-wd-toggle"></button></div>
           <ul class="plain small" id="fx-wd-log"></ul>
         </div>
